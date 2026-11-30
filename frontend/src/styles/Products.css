@@ -212,7 +212,7 @@
   position: relative;
   display: block;
   width: 100%;
-  height: 245px;
+  aspect-ratio: 1 / 1;
   padding: 0;
   border: none;
   background: #f7efea;
@@ -223,7 +223,9 @@
 .product-image-button img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  display: block;
+  object-fit: contain;
+  object-position: center;
   transition: transform 0.4s;
 }
 
@@ -369,9 +371,9 @@
 .product-modal {
   position: relative;
   display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   width: 100%;
-  max-width: 850px;
+  max-width: 960px;
   max-height: 90vh;
   overflow-y: auto;
   border-radius: 19px;
@@ -408,17 +410,26 @@
 }
 
 .modal-image {
-  min-height: 480px;
+  min-height: 0;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
   background: #f6ede8;
 }
 
 .modal-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  display: block;
+  object-fit: contain;
+  object-position: center;
 }
 
 .modal-details {
+  min-width: 0;
+  overflow-y: auto;
   padding: 42px 32px 28px;
 }
 
@@ -614,7 +625,7 @@
   }
 
   .product-image-button {
-    height: 175px;
+    aspect-ratio: 1 / 1;
   }
 
   .product-card-info {
@@ -640,8 +651,9 @@
   }
 
   .modal-image {
-    min-height: 230px;
-    height: 230px;
+    height: min(82vw, 340px);
+    min-height: 0;
+    aspect-ratio: auto;
   }
 
   .modal-details {

@@ -198,15 +198,15 @@ function Dashboard() {
 
             <div className="hero-buttons">
               <Link to="/chatbot" className="button-primary">
-              Mulai Konsultasi Kulit
+                Mulai Konsultasi Kulit
               </Link>
 
               <Link to="/produk" className="button-secondary">
-              Lihat Katalog Produk
+                Lihat Katalog Produk
               </Link>
 
               <a href="#karakteristik" className="button-secondary">
-              Pelajari Karakter Kulit
+                Pelajari Karakter Kulit
               </a>
             </div>
 

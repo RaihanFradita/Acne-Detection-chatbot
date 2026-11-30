@@ -17,8 +17,6 @@ import {
 import "../styles/products.css";
 import products from "../../../shared/products.json";
 
-
-
 const formatPrice = (price) => "Rp" + price.toLocaleString("id-ID");
 
 function Products() {
@@ -32,7 +30,9 @@ function Products() {
   const [selectedProductState, setSelectedProductState] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [notification, setNotification] = useState("");
-  const productFromUrl = products.find((product) => product.id === Number(productParam));
+  const productFromUrl = products.find(
+    (product) => product.id === Number(productParam),
+  );
   const selectedProduct = productFromUrl || selectedProductState;
 
   const closeProductDetails = () => {
@@ -160,7 +160,10 @@ function Products() {
                   </div>
 
                   <h3>{product.name}</h3>
-                  <p className="product-skin">{product.skin}</p>
+                  <p className="product-skin">
+                    {product.ingredients.slice(0, 2).join(", ")} ·{" "}
+                    {product.skin}
+                  </p>
 
                   <div className="product-card-bottom">
                     <strong>{formatPrice(product.price)}</strong>
@@ -200,10 +203,7 @@ function Products() {
       {/* POPUP DETAIL PRODUK */}
 
       {selectedProduct && (
-        <div
-          className="product-modal-overlay"
-          onClick={closeProductDetails}
-        >
+        <div className="product-modal-overlay" onClick={closeProductDetails}>
           <div className="product-modal" onClick={(e) => e.stopPropagation()}>
             <button
               className="modal-close"

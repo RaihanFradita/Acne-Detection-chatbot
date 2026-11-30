@@ -1,8 +1,7 @@
-
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Sparkles } from 'lucide-react';
-import '../styles/auth.css';
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeOff, Sparkles } from "lucide-react";
+import "../styles/auth.css";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
@@ -11,7 +10,7 @@ function Login() {
   const handleLogin = (e) => {
     e.preventDefault();
 
-    navigate('/dashboard');
+    navigate("/dashboard");
   };
 
   return (
@@ -23,13 +22,10 @@ function Login() {
           </div>
 
           <h1>Rijema Dira</h1>
-          <p className="brand-tagline">
-            Your Skin, Your Confidence.
-          </p>
+          <p className="brand-tagline">Your Skin, Your Confidence.</p>
 
           <div className="brand-description">
-            Discover the beauty of your skin
-            with the right care and attention.
+            Discover the beauty of your skin with the right care and attention.
           </div>
         </div>
 
@@ -47,19 +43,13 @@ function Login() {
           <div className="auth-heading">
             <span className="eyebrow">WELCOME BACK</span>
             <h2>Welcome Back!</h2>
-            <p>
-              Sign in to continue your skincare journey.
-            </p>
+            <p>Sign in to continue your skincare journey.</p>
           </div>
 
           <form onSubmit={handleLogin}>
             <div className="form-group">
               <label>Email Address</label>
-              <input
-                type="email"
-                placeholder="Enter your email"
-                required
-              />
+              <input type="email" placeholder="Enter your email" required />
             </div>
 
             <div className="form-group">
@@ -67,7 +57,7 @@ function Login() {
 
               <div className="password-wrapper">
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
                   required
                 />

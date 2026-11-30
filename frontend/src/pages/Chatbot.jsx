@@ -1,7 +1,6 @@
-
-import { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { useState, useRef, useEffect } from "react";
+import { Link } from "react-router-dom";
+import { useCart } from "../context/CartContext";
 import {
   Send,
   RefreshCw,
@@ -9,47 +8,47 @@ import {
   AlertCircle,
   Loader2,
   Wifi,
-  WifiOff
-} from 'lucide-react';
+  WifiOff,
+} from "lucide-react";
 
-import '../styles/chatbot.css';
+import "../styles/chatbot.css";
 
 const quickTopics = [
-  { icon: '✨', label: 'Minyak Berlebih & Jerawat' },
-  { icon: '💧', label: 'Kulit Berminyak tapi Dehidrasi' },
-  { icon: '🧴', label: 'Pilihan Pelembap Bebas Minyak' },
-  { icon: '♙', label: 'Kombinasi BHA & Niacinamide' },
-  { icon: '☀️', label: 'Rekomendasi Tabir Surya Matte' }
+  { icon: "✨", label: "Minyak Berlebih & Jerawat" },
+  { icon: "💧", label: "Kulit Berminyak tapi Dehidrasi" },
+  { icon: "🧴", label: "Pilihan Pelembap Bebas Minyak" },
+  { icon: "♙", label: "Kombinasi BHA & Niacinamide" },
+  { icon: "☀️", label: "Rekomendasi Tabir Surya Matte" },
 ];
 
 const initialMessage = {
   id: 1,
-  sender: 'bot',
+  sender: "bot",
   text: (
     <>
       Halo, selamat datang di ruang konsultasi <strong>Rijema Dira.</strong>
-      <br /><br />
-      Saya siap membantu Anda memahami kondisi kulit wajah,
-      mengidentifikasi apakah kulit Anda tergolong berminyak atau
-      mengalami dehidrasi, serta memberikan panduan kandungan
-      skincare yang cocok. Silakan sampaikan keluhan Anda atau
-      pilih topik yang tersedia.
+      <br />
+      <br />
+      Saya siap membantu Anda memahami kondisi kulit wajah, mengidentifikasi
+      apakah kulit Anda tergolong berminyak atau mengalami dehidrasi, serta
+      memberikan panduan kandungan skincare yang cocok. Silakan sampaikan
+      keluhan Anda atau pilih topik yang tersedia.
     </>
-  )
+  ),
 };
 
 // Kirim pesan ke backend Flask -> chatbot fuzzy Mamdani + Ollama
 async function sendToBackend(message, history, conversationId) {
-  const res = await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, history, conversation_id: conversationId }),
   });
 
   const data = await res.json();
 
   if (!res.ok || !data.ok) {
-    throw new Error(data.reply || 'Terjadi kesalahan pada server.');
+    throw new Error(data.reply || "Terjadi kesalahan pada server.");
   }
 
   return {
@@ -59,15 +58,19 @@ async function sendToBackend(message, history, conversationId) {
   };
 }
 
-const newConversationId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-const formatPrice = (price) => new Intl.NumberFormat('id-ID', {
-  style: 'currency', currency: 'IDR', maximumFractionDigits: 0,
-}).format(Number(price));
+const newConversationId = () =>
+  globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+const formatPrice = (price) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Number(price));
 
 // Cek status backend & Ollama
 async function checkHealth() {
   try {
-    const res = await fetch('/api/health');
+    const res = await fetch("/api/health");
     const data = await res.json();
     return data;
   } catch {
@@ -79,12 +82,15 @@ function Chatbot() {
   const { addToCart } = useCart();
   const [conversationId, setConversationId] = useState(newConversationId);
   const [messages, setMessages] = useState([
-    { ...initialMessage, time: 'Hari ini' }
+    { ...initialMessage, time: "Hari ini" },
   ]);
 
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
-  const [backendStatus, setBackendStatus] = useState({ backend: null, ollama: null });
+  const [backendStatus, setBackendStatus] = useState({
+    backend: null,
+    ollama: null,
+  });
   const bottomRef = useRef(null);
   const conversationRef = useRef(conversationId);
 
@@ -99,7 +105,7 @@ function Chatbot() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
   const sendMessage = async (text) => {
@@ -107,34 +113,44 @@ function Chatbot() {
 
     if (!message || isTyping) return;
 
-    const now = new Date().toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit'
+    const now = new Date().toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
     });
 
     // Tambah pesan user ke daftar
-    setMessages(prev => [
+    setMessages((prev) => [
       ...prev,
       {
         id: Date.now(),
-        sender: 'user',
+        sender: "user",
         text: message,
-        time: now
-      }
+        time: now,
+      },
     ]);
 
-    setInput('');
+    setInput("");
     setIsTyping(true);
     const sentConversationId = conversationId;
 
     const history = messages
-      .filter(item => !item.isError && !item.isFallback && ['user', 'bot'].includes(item.sender) && typeof item.text === 'string')
+      .filter(
+        (item) =>
+          !item.isError &&
+          !item.isFallback &&
+          ["user", "bot"].includes(item.sender) &&
+          typeof item.text === "string",
+      )
       .slice(-6)
-      .map(item => ({
-        role: item.sender === 'user' ? 'user' : 'assistant',
+      .map((item) => ({
+        role: item.sender === "user" ? "user" : "assistant",
         content: item.text.slice(0, 1000),
-        ...(item.sender === 'bot' && item.products?.length
-          ? { product_ids: item.products.map(product => Number(product.id)).filter(Number.isInteger) }
+        ...(item.sender === "bot" && item.products?.length
+          ? {
+              product_ids: item.products
+                .map((product) => Number(product.id))
+                .filter(Number.isInteger),
+            }
           : {}),
       }));
 
@@ -143,35 +159,37 @@ function Chatbot() {
       const result = await sendToBackend(message, history, sentConversationId);
       if (conversationRef.current !== sentConversationId) return;
 
-      setMessages(prev => [
+      setMessages((prev) => [
         ...prev,
         {
           id: Date.now() + 1,
-          sender: 'bot',
+          sender: "bot",
           text: result.reply,
           products: result.products,
           isFallback: result.isFallback,
-          time: new Date().toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        }
+          time: new Date().toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
       ]);
     } catch (error) {
       if (conversationRef.current !== sentConversationId) return;
       // Tampilkan pesan error sebagai pesan bot
-      setMessages(prev => [
+      setMessages((prev) => [
         ...prev,
         {
           id: Date.now() + 1,
-          sender: 'bot',
+          sender: "bot",
           isError: true,
-          text: error.message || 'Gagal menghubungi server. Pastikan backend sudah berjalan.',
-          time: new Date().toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        }
+          text:
+            error.message ||
+            "Gagal menghubungi server. Pastikan backend sudah berjalan.",
+          time: new Date().toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
       ]);
     } finally {
       if (conversationRef.current === sentConversationId) setIsTyping(false);
@@ -182,8 +200,8 @@ function Chatbot() {
     const nextConversationId = newConversationId();
     conversationRef.current = nextConversationId;
     setConversationId(nextConversationId);
-    setMessages([{ ...initialMessage, id: Date.now(), time: 'Hari ini' }]);
-    setInput('');
+    setMessages([{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
+    setInput("");
     setIsTyping(false);
   };
 
@@ -195,7 +213,9 @@ function Chatbot() {
       return (
         <div className="connection-status offline">
           <WifiOff size={14} />
-          <span>Backend belum aktif — jalankan <code>start_backend.bat</code></span>
+          <span>
+            Backend belum aktif — jalankan <code>start_backend.bat</code>
+          </span>
         </div>
       );
     }
@@ -204,7 +224,9 @@ function Chatbot() {
       return (
         <div className="connection-status warning">
           <AlertCircle size={14} />
-          <span>Ollama belum aktif — jalankan <code>ollama serve</code></span>
+          <span>
+            Ollama belum aktif — jalankan <code>ollama serve</code>
+          </span>
         </div>
       );
     }
@@ -219,12 +241,13 @@ function Chatbot() {
 
   return (
     <div className="chatbot-page">
-
       {/* HEADER */}
       <header className="chatbot-header">
         <Link to="/dashboard" className="chatbot-brand">
           <span className="chatbot-brand-logo">RD</span>
-          <span>Rijema <b>Dira</b></span>
+          <span>
+            Rijema <b>Dira</b>
+          </span>
         </Link>
 
         <Link to="/dashboard" className="back-home">
@@ -234,10 +257,8 @@ function Chatbot() {
       </header>
 
       <main className="chatbot-layout">
-
         {/* LEFT SIDEBAR */}
         <aside className="chatbot-sidebar">
-
           <div className="assistant-profile">
             <div className="assistant-avatar">RD</div>
 
@@ -265,12 +286,10 @@ function Chatbot() {
               </button>
             ))}
           </div>
-
         </aside>
 
         {/* CHAT AREA */}
         <section className="chat-window">
-
           {/* CHAT HEADER */}
           <div className="chat-window-header">
             <div className="chat-header-info">
@@ -278,14 +297,13 @@ function Chatbot() {
 
               <div>
                 <h2>Rijema Dira Assistant</h2>
-                <p><span></span> Sedang online & siap membantu</p>
+                <p>
+                  <span></span> Sedang online & siap membantu
+                </p>
               </div>
             </div>
 
-            <button
-              className="new-chat-button"
-              onClick={newConversation}
-            >
+            <button className="new-chat-button" onClick={newConversation}>
               <RefreshCw size={14} />
               Mulai Percakapan Baru
             </button>
@@ -296,39 +314,58 @@ function Chatbot() {
 
           {/* MESSAGES */}
           <div className="chat-messages">
-
-            {messages.map(message => (
+            {messages.map((message) => (
               <div
-                className={`message-row ${message.sender}${message.isError ? ' error' : ''}`}
+                className={`message-row ${message.sender}${message.isError ? " error" : ""}`}
                 key={message.id}
               >
-                {message.sender === 'bot' && (
-                  <div className={`message-avatar${message.isError ? ' error-avatar' : ''}`}>
-                    {message.isError ? '!' : 'RD'}
+                {message.sender === "bot" && (
+                  <div
+                    className={`message-avatar${message.isError ? " error-avatar" : ""}`}
+                  >
+                    {message.isError ? "!" : "RD"}
                   </div>
                 )}
 
                 <div className="message-content">
-                  <div className={`message-bubble${message.isError ? ' error-bubble' : ''}`}>
-                    {message.title && (
-                      <h3>{message.title}</h3>
-                    )}
+                  <div
+                    className={`message-bubble${message.isError ? " error-bubble" : ""}`}
+                  >
+                    {message.title && <h3>{message.title}</h3>}
 
-                    <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
+                    <div style={{ whiteSpace: "pre-wrap" }}>{message.text}</div>
                     {message.products?.length > 0 && (
                       <div className="chat-product-cards">
-                        {message.products.map(product => (
-                          <article className="chat-product-card" key={product.id}>
-                            <img src={product.image} alt={product.name} loading="lazy" />
+                        {message.products.map((product) => (
+                          <article
+                            className="chat-product-card"
+                            key={product.id}
+                          >
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              loading="lazy"
+                            />
                             <div className="chat-product-card-body">
                               <span>{product.category}</span>
                               <h4>{product.name}</h4>
                               <strong>{formatPrice(product.price)}</strong>
                               <p>{product.description}</p>
-                              {product.skin && <small>Metadata kulit toko: {product.skin}</small>}
+                              {product.skin && (
+                                <small>
+                                  Metadata kulit toko: {product.skin}
+                                </small>
+                              )}
                               <div className="chat-product-card-actions">
-                                <Link to={`/produk?product=${encodeURIComponent(product.id)}`}>Lihat detail</Link>
-                                <button type="button" onClick={() => addToCart(product)}>
+                                <Link
+                                  to={`/produk?product=${encodeURIComponent(product.id)}`}
+                                >
+                                  Lihat detail
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => addToCart(product)}
+                                >
                                   Tambah ke keranjang
                                 </button>
                               </div>
@@ -339,9 +376,7 @@ function Chatbot() {
                     )}
                   </div>
 
-                  <span className="message-time">
-                    {message.time}
-                  </span>
+                  <span className="message-time">{message.time}</span>
                 </div>
               </div>
             ))}
@@ -363,7 +398,7 @@ function Chatbot() {
           <div className="chat-input-area">
             <form
               className="chat-input-form"
-              onSubmit={e => {
+              onSubmit={(e) => {
                 e.preventDefault();
                 sendMessage(input);
               }}
@@ -371,7 +406,7 @@ function Chatbot() {
               <input
                 type="text"
                 value={input}
-                onChange={e => setInput(e.target.value)}
+                onChange={(e) => setInput(e.target.value)}
                 placeholder="Tuliskan pertanyaan seputar kondisi kulit Anda..."
                 disabled={isTyping}
               />
@@ -386,11 +421,11 @@ function Chatbot() {
             </form>
 
             <p className="chat-tips">
-              💡 Chatbot ini menggunakan Fuzzy Mamdani + AI untuk menganalisis keluhan kulit Anda.
-              Ceritakan kondisi kulit dengan bahasa sehari-hari, misalnya "muka gw berminyak banget, jerawatan parah".
+              💡 Chatbot ini menggunakan Fuzzy Mamdani + AI untuk menganalisis
+              keluhan kulit Anda. Ceritakan kondisi kulit dengan bahasa
+              sehari-hari, misalnya "muka gw berminyak banget, jerawatan parah".
             </p>
           </div>
-
         </section>
       </main>
     </div>
