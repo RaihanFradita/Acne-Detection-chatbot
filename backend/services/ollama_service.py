@@ -7,8 +7,8 @@ import requests
 
 from config import (
     FLASK_DEBUG, HEALTH_TIMEOUT, OLLAMA_BASE_URL, OLLAMA_DEBUG_LOGS, OLLAMA_MODEL,
-    OLLAMA_NUM_PREDICT, OLLAMA_REPEAT_PENALTY, OLLAMA_TIMEOUT, OLLAMA_TEMPERATURE,
-    OLLAMA_TOP_K, OLLAMA_TOP_P, OLLAMA_NUM_CTX,
+    OLLAMA_NUM_CTX, OLLAMA_NUM_PREDICT, OLLAMA_REPEAT_PENALTY, OLLAMA_TIMEOUT,
+    OLLAMA_TEMPERATURE, OLLAMA_TOP_K, OLLAMA_TOP_P,
 )
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ def chat(messages, json_mode=False):
         "model": OLLAMA_MODEL,
         "messages": messages,
         "stream": False,
+        "keep_alive": "10m",
         "options": {
             "temperature": OLLAMA_TEMPERATURE,
             "top_p": OLLAMA_TOP_P,
@@ -53,8 +54,8 @@ def chat(messages, json_mode=False):
         return content
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         logger.warning(
-            "Ollama request failed: model=%s duration_ms=%d messages=%d",
-            OLLAMA_MODEL, int((time.perf_counter() - started) * 1000), len(messages),
+            "Ollama request failed: model=%s duration_ms=%d messages=%d error=%s",
+            OLLAMA_MODEL, int((time.perf_counter() - started) * 1000), len(messages), type(exc).__name__,
         )
         raise OllamaError("Ollama request failed") from exc
 
