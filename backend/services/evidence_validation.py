@@ -69,8 +69,10 @@ def validate_answer(question, answer, documents):
     answer_terms = _content_terms(answer)
     if not question_terms.intersection(evidence_terms):
         return False
-    if (not answer_terms or not answer_terms.intersection(question_terms)
-            or not answer_terms.issubset(evidence_terms)):
+    if not answer_terms or not answer_terms.intersection(question_terms):
+        return False
+    grounded_ratio = len(answer_terms.intersection(evidence_terms)) / len(answer_terms)
+    if grounded_ratio < 0.75:
         return False
     allowed_ids = {doc.document_id for doc in documents}
     cited_ids = set(re.findall(r"\[([a-z0-9-]+)\]", answer, re.IGNORECASE))

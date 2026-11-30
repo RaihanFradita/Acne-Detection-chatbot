@@ -5,3 +5,12 @@ numpy
 scikit-fuzzy
 python-dotenv
 pydantic>=2.7,<3
+cat <<'EOF' >> /var/www/rijemadira/backend/requirements.txtcat <<'EOF' >> /var/www/rijemadira/backend/requirements.txt
+google-genai
+scipy
+networkx
+packaging
+google-genai
+scipy
+networkx
+packaging

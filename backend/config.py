@@ -1,3 +1,4 @@
+from dotenv import load_dotenv; load_dotenv()
 """Environment based backend configuration."""
 
 import os
@@ -19,3 +20,6 @@ OLLAMA_DEBUG_LOGS = os.getenv("OLLAMA_DEBUG_LOGS", "false").lower() in {"1", "tr
 OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
 OLLAMA_EMBED_TIMEOUT = float(os.getenv("OLLAMA_EMBED_TIMEOUT", "10"))
 HEALTH_TIMEOUT = float(os.getenv("HEALTH_TIMEOUT", "3"))
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip()
