@@ -5,6 +5,17 @@ const CartContext = createContext();
 
 export function CartProvider({ children }) {
   const [cartItems, setCartItems] = useState([]);
+  const [lastOrder, setLastOrder] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('rijemaLastOrder')) || null; }
+    catch { return null; }
+  });
+  const placeOrder = (details) => {
+    const order = { ...details, id: `RD${Date.now().toString().slice(-8)}`, trackingNumber: `JNE${Math.random().toString(36).slice(2, 10).toUpperCase()}`, items: cartItems.map((item) => ({ ...item })), total: cartItems.reduce((sum, item) => sum + Number(item.price || 0) * item.quantity, 0), createdAt: new Date().toISOString(), status: details.payment === 'cod' ? 'Menunggu pengiriman' : 'Pembayaran berhasil' };
+    setLastOrder(order);
+    localStorage.setItem('rijemaLastOrder', JSON.stringify(order));
+    setCartItems([]);
+    return order;
+  };
 
   // Menambahkan produk ke keranjang
 const addToCart = (product, quantity = 1) => {
@@ -68,6 +79,8 @@ const addToCart = (product, quantity = 1) => {
     <CartContext.Provider
       value={{
         cartItems,
+        lastOrder,
+        placeOrder,
         addToCart,
         removeFromCart,
         updateQuantity,

@@ -65,8 +65,11 @@ KEYWORD_SKINCARE = [
     "flek", "pori", "vitamin c", "vit c", "niacinamide", "retinol", "spf",
     "sabun", "masker", "alergi", "mengelupas", "bengkak", "bentol", "kosmetik",
     "makeup", "bedak", "skin barrier", "hidrasi", "dehidrasi", "eksfoliasi",
-    "salicylic acid", "benzoyl peroxide", "ceramide", "hyaluronic acid",
-    "centella", "panthenol", "zinc", "uv", "tabir surya", "pembersih",
+    "salicylic acid", "asam salisilat", "benzoyl peroxide", "ceramide",
+    "hyaluronic acid", "centella", "panthenol", "zinc", "uv", "tabir surya",
+    "pembersih", "kandungan", "bahan aktif", "ingredient", "ingredients",
+    "formulasi", "rutinitas", "urutan skincare", "basic skincare",
+    "non comedogenic", "non-comedogenic", "aha", "bha", "pha",
     "papula", "pustula", "nodul", "kista", "whitehead", "blackhead", "acne",
     "comedone", "rosacea", "eksim", "dermatitis", "melasma", "folikulitis",
     "benjolan kulit", "kondisi kulit", "kesehatan kulit", "perawatan kulit",
@@ -106,6 +109,9 @@ CONTEXT_CUES = (
     "masalah itu", "masalah tersebut", "hal tersebut", "hal itu", "kondisi itu",
     "kondisi tersebut", "yang tadi", "bagaimana solusinya", "solusinya",
     "ada saran", "saran gak", "saran tidak", "saran dong", "sarannya",
+    "saran kandungan", "rekomendasi kandungan", "kandungan apa", "bahan aktif apa",
+    "bahan apa", "pakai kandungan apa", "cocok pakai apa", "saran perawatan",
+    "saran skincare", "rekomendasi skincare", "lanjutannya", "terus gimana",
     "produk tersebut", "produk itu", "produk tadi", "produk apa yang cocok",
     "ada produk", "rekomendasi produknya", "produknya",
     "mana yang lebih bagus", "mana yang lebih baik", "mana yang paling",
@@ -123,11 +129,11 @@ CONTEXT_SUFFIX_PATTERN = re.compile(
 ADVICE_CUES = (
     "saran", "solusi", "mengatasinya", "mengatasi", "merawatnya", "merawat",
     "cara mengatasinya", "cara merawat", "mencegahnya", "mencegah", "tips",
-    "langkah", "penanganan", "perawatan",
+    "langkah", "penanganan", "perawatan", "kandungan", "bahan aktif", "rutinitas",
 )
 INFO_QUESTION_STARTS = (
     "apa itu", "apa pengertian", "definisi", "apa penyebab", "penyebab",
-    "bagaimana mekanisme", "bagaimana cara", "apa perbedaan", "perbedaan", "bedanya",
+    "bagaimana mekanisme", "apa perbedaan", "perbedaan", "bedanya",
     "apakah", "jelaskan", "kenapa", "mengapa", "informasi tentang", "faktor",
 )
 UNSAFE_KEYWORDS = (
@@ -300,9 +306,3 @@ def classify(text):
     if intent == "out_of_scope":
         return 0.0, "luar"
     return 100.0, "dalam"
-
-
-if __name__ == "__main__":
-    for k, l in [(0, 0), (0, 5), (0, 9), (5, 1), (5, 5), (10, 9), (10, 1)]:
-        s, lab = relevansi(k, l)
-        print(f"keyword={k:>2} llm={l} -> {s:5.1f} {lab}")

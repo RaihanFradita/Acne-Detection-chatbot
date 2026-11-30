@@ -97,5 +97,16 @@
     "publication_date": null,
     "last_reviewed_date": "2026-11-24",
     "verification_status": "verified"
+  },
+  {
+    "document_id": "aad-nhs-skincare-ingredients",
+    "title": "Panduan kandungan skincare umum untuk jerawat dan hidrasi kulit",
+    "content": "Dalam perawatan kulit umum, asam salisilat (BHA) dan benzoyl peroxide sering digunakan untuk membantu membersihkan pori-pori tersumbat dan merawat kulit berjerawat. Untuk menjaga kelembapan dan menenangkan skin barrier pada kulit kering atau sensitif, kandungan seperti ceramide, hyaluronic acid, glycerin, dan panthenol membantu menghidrasi kulit tanpa menyumbat pori. Gunakan produk berlabel non-comedogenic dan perkenalkan bahan aktif secara bertahap untuk mencegah iritasi.",
+    "source": "American Academy of Dermatology & NHS",
+    "source_url": "https://www.aad.org/public/diseases/acne/skin-care/tips",
+    "category": "skincare_ingredients",
+    "publication_date": null,
+    "last_reviewed_date": "2026-11-25",
+    "verification_status": "verified"
   }
 ]

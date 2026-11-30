@@ -1,7 +1,8 @@
-"""Local BM25 retrieval with optional Ollama embedding rank fusion."""
+"""Fast CPU BM25 retrieval with optional Ollama embedding rank fusion."""
 
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from utils.text_normalizer import normalisasi
 _PATH = Path(__file__).resolve().parents[1] / "knowledge_base" / "curated_knowledge.json"
 _EMBEDDINGS = {}
 _RRF_K = 60
+_USE_OLLAMA_EMBED = os.getenv("OLLAMA_USE_EMBED", "false").lower() in {"1", "true", "yes"}
 
 
 def load_documents():
@@ -22,9 +24,19 @@ def load_documents():
         return [KnowledgeDocument.model_validate(item) for item in json.load(source_file)]
 
 
+def _tokenize(text: str) -> list[str]:
+    cleaned = normalisasi(text)
+    raw_tokens = re.findall(r"[a-z0-9]+", cleaned.lower())
+    expanded = []
+    for tok in raw_tokens:
+        expanded.append(tok)
+        if len(tok) > 5 and tok.startswith(("ber", "ter", "men", "mem", "per", "pen", "pem")):
+            expanded.append(tok[3:])
+    return expanded
+
+
 def retrieve(query, limit=3, category=None):
-    query = normalisasi(query)
-    terms = set(re.findall(r"[a-zA-Z0-9]+", query.lower()))
+    terms = set(_tokenize(query))
     documents = []
     for document in load_documents():
         if document.verification_status != "verified":
@@ -34,7 +46,7 @@ def retrieve(query, limit=3, category=None):
         documents.append(document)
 
     document_tokens = [
-        re.findall(r"[a-zA-Z0-9]+", f"{doc.title} {doc.content} {doc.category}".lower())
+        _tokenize(f"{doc.title} {doc.content} {doc.category}")
         for doc in documents
     ]
     average_length = sum(map(len, document_tokens)) / max(len(document_tokens), 1)
@@ -54,7 +66,13 @@ def retrieve(query, limit=3, category=None):
         return []
 
     candidates = [document for _, document in bm25]
-    semantic = _semantic_rank(query, candidates)
+    if not _USE_OLLAMA_EMBED:
+        return candidates[:limit]
+
+    semantic = _semantic_rank(normalisasi(query), candidates)
+    if not semantic:
+        return candidates[:limit]
+
     bm25_rank = {doc.document_id: rank for rank, doc in enumerate(candidates, 1)}
     semantic_rank = {doc.document_id: rank for rank, doc in enumerate(semantic, 1)}
     fused = sorted(
@@ -71,7 +89,7 @@ def retrieve(query, limit=3, category=None):
 
 
 def _semantic_rank(query, documents):
-    """Rerank keyword-matched candidates; gracefully fall back without embed model."""
+    """Rerank keyword-matched candidates when OLLAMA_USE_EMBED is explicitly enabled."""
     texts = [query] + [f"{doc.title}. {doc.content}" for doc in documents]
     missing = list(dict.fromkeys(text for text in texts if text not in _EMBEDDINGS))
     if missing:
