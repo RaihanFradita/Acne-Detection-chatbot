@@ -1,4 +1,5 @@
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import "../styles/Checkout.css";
@@ -11,9 +12,12 @@ const formatPrice = (price) =>
   }).format(price);
 
 function Checkout() {
-  const { cartItems, totalItems, totalPrice } = useCart();
+  const { cartItems, totalItems, totalPrice, placeOrder } = useCart();
+  const navigate = useNavigate();
+  const [submitted, setSubmitted] = useState(false);
 
-  if (!cartItems.length) return <Navigate to="/produk" replace />;
+  // Keep checkout mounted while the successful submit navigates to the invoice.
+  if (!cartItems.length && !submitted) return <Navigate to="/produk" replace />;
 
   return (
     <main className="checkout-page">
@@ -36,7 +40,12 @@ function Checkout() {
 
           <form
             className="checkout-form"
-            onSubmit={(event) => event.preventDefault()}
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              placeOrder(Object.fromEntries(new FormData(event.currentTarget)));
+              navigate("/pembayaran-selesai");
+            }}
           >
             <h2>Informasi Pengiriman</h2>
             <label>
