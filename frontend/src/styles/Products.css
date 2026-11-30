@@ -84,21 +84,22 @@
 .products-container {
   max-width: 1350px;
   margin: auto;
-  padding: 45px 5% 80px;
+  padding: 15px 5% 80px;
 }
 
 .products-heading {
   text-align: center;
-  padding: 35px 0 45px;
+  padding: 0 0 28px;
 }
 
 .back-products {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 7px;
+  width: fit-content;
   color: #9d7770;
   font-size: 12px;
-  margin-bottom: 30px;
+  margin: 0 auto 12px 0;
 }
 
 .products-label,
@@ -608,7 +609,7 @@
   }
 
   .products-heading {
-    padding: 25px 0 35px;
+    padding: 15px 0 35px;
   }
 
   .catalog-toolbar {
