@@ -22,9 +22,17 @@
   font-size: 14px;
 }
 .checkout-brand {
+  display: flex;
+  align-items: center;
   color: #493b39;
   font-size: 20px;
   font-weight: 700;
+}
+
+.checkout-brand-logo {
+  display: block;
+  width: 158px;
+  height: auto;
 }
 .checkout-brand b {
   color: #d98e89;

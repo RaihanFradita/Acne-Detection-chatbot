@@ -27,20 +27,6 @@
   border-bottom: 1px solid #eee3dd;
 }
 
-.chatbot-brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  color: #493b39;
-  font-size: 21px;
-  font-weight: 700;
-}
-
-.chatbot-brand b {
-  color: #d98e89;
-}
-
-.chatbot-brand-logo,
 .small-avatar,
 .message-avatar {
   display: flex;
@@ -50,12 +36,6 @@
   background: linear-gradient(145deg, #dc918d, #f0aaa4);
   border-radius: 50%;
   box-shadow: 0 4px 12px #d98e8930;
-}
-
-.chatbot-brand-logo {
-  width: 39px;
-  height: 39px;
-  font-size: 15px;
 }
 
 .back-home {
@@ -118,15 +98,8 @@
   width: 72px;
   height: 72px;
   margin-bottom: 17px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  color: white;
-  background: linear-gradient(145deg, #dc918d, #f0aaa4);
-  box-shadow: 0 7px 18px #d98e8940;
-  font-size: 23px;
-  font-weight: 600;
+  display: block;
+  object-fit: contain;
 }
 
 .assistant-profile h2 {
@@ -596,16 +569,6 @@
   .chatbot-header {
     height: 65px;
     padding: 0 15px;
-  }
-
-  .chatbot-brand {
-    font-size: 17px;
-  }
-
-  .chatbot-brand-logo {
-    width: 33px;
-    height: 33px;
-    font-size: 12px;
   }
 
   .back-home {

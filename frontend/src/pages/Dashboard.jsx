@@ -161,10 +161,7 @@ function Dashboard() {
       {/* NAVBAR */}
       <header className="main-navbar">
         <Link to="/dashboard" className="navbar-brand">
-          <span className="brand-logo">RD</span>
-          <span>
-            Rijema <b>Dira</b>
-          </span>
+          <img className="navbar-brand-logo" src="/rijema-logo-light.png" alt="Rijema Dira" />
         </Link>
 
         <nav className="navbar-links">
@@ -362,8 +359,7 @@ function Dashboard() {
         <div className="footer-grid">
           <div className="footer-brand">
             <Link to="/dashboard" className="footer-logo">
-              <span className="brand-logo">RD</span>
-              <span>Rijema Dira</span>
+              <img className="footer-brand-logo" src="/rijema-logo-color.png" alt="Rijema Dira" />
             </Link>
 
             <p>

@@ -31,6 +31,20 @@
   color: var(--dark-rose);
 }
 
+.login-brand-logo {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+  margin: 0 auto 25px;
+}
+
+.register-brand-logo {
+  display: block;
+  width: min(100%, 350px);
+  height: auto;
+  margin: 0 auto;
+}
+
 .brand-content h1 {
   font-family: "Playfair Display", serif;
   font-size: 55px;
@@ -237,6 +251,17 @@
   display: none;
 }
 
+.mobile-brand img {
+  width: 168px;
+  height: auto;
+  object-fit: contain;
+}
+
+.mobile-brand .login-mobile-logo {
+  width: 52px;
+  height: 52px;
+}
+
 /* RESPONSIVE */
 
 @media (max-width: 850px) {
@@ -262,6 +287,11 @@
     color: var(--dark-rose);
     font-family: "Playfair Display", serif;
     font-size: 25px;
+  }
+
+  .login-brand-logo {
+    width: 88px;
+    height: 88px;
   }
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Sparkles } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import "../styles/auth.css";
 
 function Register() {
@@ -26,11 +26,8 @@ function Register() {
     <div className="auth-page">
       <div className="auth-decoration">
         <div className="brand-content">
-          <div className="brand-icon">
-            <Sparkles size={30} />
-          </div>
+          <img className="register-brand-logo" src="/rijema-logo-color.png" alt="Logo Rijema Dira" />
 
-          <h1>Rijema Dira</h1>
           <p className="brand-tagline">Your Skin, Your Confidence.</p>
 
           <div className="brand-description">
@@ -45,8 +42,7 @@ function Register() {
       <div className="auth-form-section">
         <div className="auth-form-container">
           <div className="mobile-brand">
-            <Sparkles size={24} />
-            <span>Rijema Dira</span>
+            <img src="/rijema-logo-light.png" alt="" />
           </div>
 
           <div className="auth-heading">

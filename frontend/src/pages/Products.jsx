@@ -77,10 +77,7 @@ function Products() {
     <div className="products-page">
       <header className="products-navbar">
         <Link to="/dashboard" className="products-brand">
-          <div className="products-logo">RD</div>
-          <span>
-            Rijema <b>Dira</b>
-          </span>
+          <img className="products-logo" src="/rijema-logo-light.png" alt="Rijema Dira" />
         </Link>
 
         <nav className="products-nav-links">

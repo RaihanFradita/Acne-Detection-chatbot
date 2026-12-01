@@ -46,6 +46,12 @@
   color: #d98e89;
 }
 
+.navbar-brand-logo {
+  display: block;
+  width: 170px;
+  height: auto;
+}
+
 .brand-logo {
   width: 38px;
   height: 38px;
@@ -653,6 +659,12 @@
   width: 30px;
   height: 30px;
   font-size: 11px;
+}
+
+.footer-brand-logo {
+  display: block;
+  width: 145px;
+  height: auto;
 }
 
 .footer-brand p {

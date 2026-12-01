@@ -26,7 +26,7 @@ function Checkout() {
           <ArrowLeft size={17} /> Kembali ke produk
         </Link>
         <Link to="/dashboard" className="checkout-brand">
-          Rijema <b>Dira</b>
+          <img className="checkout-brand-logo" src="/rijema-logo-light.png" alt="Rijema Dira" />
         </Link>
       </header>
 

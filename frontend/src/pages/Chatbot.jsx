@@ -243,13 +243,6 @@ function Chatbot() {
     <div className="chatbot-page">
       {/* HEADER */}
       <header className="chatbot-header">
-        <Link to="/dashboard" className="chatbot-brand">
-          <span className="chatbot-brand-logo">RD</span>
-          <span>
-            Rijema <b>Dira</b>
-          </span>
-        </Link>
-
         <Link to="/dashboard" className="back-home">
           <ArrowLeft size={16} />
           Kembali ke Beranda
@@ -260,7 +253,11 @@ function Chatbot() {
         {/* LEFT SIDEBAR */}
         <aside className="chatbot-sidebar">
           <div className="assistant-profile">
-            <div className="assistant-avatar">RD</div>
+            <img
+              className="assistant-avatar"
+              src="/rijema-logo-login.png"
+              alt="Logo Rijema Dira"
+            />
 
             <h2>Asisten Konsultasi</h2>
             <p>Panduan Perawatan Kulit Personal</p>

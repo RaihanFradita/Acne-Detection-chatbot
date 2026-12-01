@@ -11,7 +11,7 @@ function PaymentComplete() {
   const paymentNames = { transfer: "Transfer bank", cod: "Bayar di tempat (COD)" };
   return (
     <main className="payment-complete-page">
-      <header className="checkout-header"><Link to="/dashboard" className="checkout-brand">Rijema <b>Dira</b></Link></header>
+      <header className="checkout-header"><Link to="/dashboard" className="checkout-brand"><img className="checkout-brand-logo" src="/rijema-logo-light.png" alt="Rijema Dira" /></Link></header>
       <section className="receipt-card">
         <div className="receipt-success-icon"><CheckCircle2 size={34} /></div>
         <span className="checkout-eyebrow">PESANAN DITERIMA</span>

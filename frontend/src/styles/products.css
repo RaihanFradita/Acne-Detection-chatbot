@@ -34,14 +34,10 @@
 }
 
 .products-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, #d98d89, #f0b1a9);
-  color: white;
-  font-size: 14px;
+  display: block;
+  width: 166px;
+  height: auto;
+  object-fit: contain;
 }
 
 .products-nav-links {
