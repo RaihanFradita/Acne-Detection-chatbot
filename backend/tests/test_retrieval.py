@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from services.evidence_validation import validate_answer
 from services.retrieval_service import retrieve
 
-
 class RetrievalTests(unittest.TestCase):
     def test_retrieval_returns_validated_source_metadata(self):
         with patch("services.retrieval_service.requests.post", side_effect=requests.ConnectionError("offline")):
