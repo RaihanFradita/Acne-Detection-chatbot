@@ -1,17 +1,35 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import "../styles/auth.css";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    const email = new FormData(e.currentTarget).get("email");
-    localStorage.setItem("rijemaUser", JSON.stringify({ email, name: String(email).split("@")[0] }));
-    navigate("/dashboard");
+    setError("");
+    setSubmitting(true);
+    const form = new FormData(e.currentTarget);
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Login gagal.");
+      localStorage.setItem("rijemaUser", JSON.stringify(result.user));
+      navigate("/dashboard");
+    } catch (requestError) {
+      setError(requestError.message || "Tidak dapat terhubung ke server.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -46,6 +64,7 @@ function Login() {
           </div>
 
           <form onSubmit={handleLogin}>
+            {location.state?.message && <p className="auth-success" role="status">{location.state.message}</p>}
             <div className="form-group">
               <label>Email Address</label>
               <input type="email" name="email" placeholder="Enter your email" required />
@@ -57,6 +76,7 @@ function Login() {
               <div className="password-wrapper">
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="password"
                   placeholder="Enter your password"
                   required
                 />
@@ -80,8 +100,9 @@ function Login() {
               <a href="#forgot">Forgot password?</a>
             </div>
 
-            <button type="submit" className="auth-button">
-              Sign In
+            {error && <p className="auth-error" role="alert">{error}</p>}
+            <button type="submit" className="auth-button" disabled={submitting}>
+              {submitting ? "Signing in..." : "Sign In"}
             </button>
           </form>
 

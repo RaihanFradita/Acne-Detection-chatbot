@@ -6,9 +6,11 @@ import "../styles/auth.css";
 function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
 
     const form = e.currentTarget;
@@ -18,8 +20,26 @@ function Register() {
       return;
     }
 
-    alert("Pendaftaran berhasil! Ini masih simulasi FrontEnd.");
-    navigate("/login");
+    setError("");
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.fullName.value,
+          email: form.email.value,
+          password: form.password.value,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Pendaftaran gagal.");
+      navigate("/login", { state: { message: "Pendaftaran berhasil. Silakan masuk." } });
+    } catch (requestError) {
+      setError(requestError.message || "Tidak dapat terhubung ke server.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -115,8 +135,9 @@ function Register() {
               </div>
             </div>
 
-            <button type="submit" className="auth-button">
-              Create Account
+            {error && <p className="auth-error" role="alert">{error}</p>}
+            <button type="submit" className="auth-button" disabled={submitting}>
+              {submitting ? "Creating account..." : "Create Account"}
             </button>
           </form>
 
