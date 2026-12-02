@@ -90,6 +90,12 @@ function Login() {
             <Link to="/register"> Create Account</Link>
           </div>
 
+          <div className="auth-admin-option">
+            <p>Pengelola toko?</p>
+            <Link to="/login-admin">Masuk sebagai admin</Link>
+            <small>Mode lokal; akun admin belum diverifikasi.</small>
+          </div>
+
           <div className="auth-footer">
             © 2026 Rijema Dira. All rights reserved.
           </div>

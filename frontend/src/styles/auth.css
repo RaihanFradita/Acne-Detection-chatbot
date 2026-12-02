@@ -240,6 +240,39 @@
   font-weight: 700;
 }
 
+.auth-admin-option {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin-top: 22px;
+  padding: 15px;
+  border: 1px solid #f0e2dc;
+  border-radius: 9px;
+  background: #fffaf7;
+  text-align: center;
+}
+
+.auth-admin-option p,
+.auth-admin-option small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.auth-admin-option a {
+  color: var(--dark-rose);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.auth-admin-option a:hover {
+  text-decoration: underline;
+}
+
+.auth-admin-option a:focus-visible {
+  outline: 2px solid var(--dark-rose);
+  outline-offset: 3px;
+}
+
 .auth-footer {
   margin-top: 55px;
   text-align: center;
