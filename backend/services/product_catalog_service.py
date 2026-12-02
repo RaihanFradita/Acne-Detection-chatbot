@@ -94,7 +94,10 @@ class ProductCatalogService:
             if skin_type and not ("semua jenis kulit" in skin or any(tag in skin for tag in skin_type)):
                 continue
             ingredients = [normalisasi(item) for item in product.ingredients]
-            if normalized_ingredient and not any(normalized_ingredient in item for item in ingredients):
+            if normalized_ingredient and not any(
+                re.search(rf"(?<!\w){re.escape(normalized_ingredient)}(?!\w)", item)
+                for item in ingredients
+            ):
                 continue
 
             searchable = normalisasi(" ".join((product.name, product.category, *product.ingredients)))

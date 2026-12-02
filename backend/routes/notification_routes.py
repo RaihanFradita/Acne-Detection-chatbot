@@ -11,7 +11,7 @@ notification_blueprint = Blueprint("notifications", __name__)
 def _query(user, profile):
     query = service.db().table("notifications").select("*").order("created_at", desc=True)
     if profile.get("role") == "admin": query = query.eq("target_role", "admin")
-    else: query = query.eq("recipient_id", user.id)
+    else: query = query.eq("user_id", user.id).eq("target_role", "pembeli")
     return query
 
 
@@ -27,8 +27,10 @@ def list_notifications():
 def read_all():
     user, profile, error = _authenticated()
     if error: return error
-    query = _query(user, profile).eq("is_read", False)
-    query.update({"is_read": True}).execute()
+    query = service.db().table("notifications").update({"is_read": True}).eq("is_read", False)
+    if profile.get("role") == "admin": query.eq("target_role", "admin")
+    else: query.eq("user_id", user.id).eq("target_role", "pembeli")
+    query.execute()
     return jsonify({"ok": True})
 
 
@@ -36,6 +38,9 @@ def read_all():
 def read_one(notification_id):
     user, profile, error = _authenticated()
     if error: return error
-    rows = _query(user, profile).eq("id", notification_id).update({"is_read": True}).execute().data
+    query = service.db().table("notifications").update({"is_read": True}).eq("id", notification_id)
+    if profile.get("role") == "admin": query.eq("target_role", "admin")
+    else: query.eq("user_id", user.id).eq("target_role", "pembeli")
+    rows = query.execute().data
     if not rows: return _error("Notifikasi tidak ditemukan.", 404)
     return jsonify({"ok": True, "notification": rows[0]})

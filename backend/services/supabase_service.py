@@ -29,8 +29,18 @@ def create_notification(payload):
 
 
 def fetch_order(order_id):
-    rows = db().table("orders").select("*").eq("id", order_id).limit(1).execute().data
+    rows = db().table("invoices").select("*").eq("id", order_id).limit(1).execute().data
     return rows[0] if rows else None
+
+
+def invoice_items(invoice_id):
+    return db().table("invoice_items").select("*").eq("invoice_id", invoice_id).execute().data or []
+
+
+def invoice_detail(invoice):
+    result = dict(invoice)
+    result["items"] = invoice_items(invoice["id"])
+    return result
 
 
 
@@ -64,10 +74,10 @@ def register_user(email, password, profile):
         "email": email,
         "password": password,
         "email_confirm": True,
-        "user_metadata": {"full_name": profile["full_name"]},
+        "user_metadata": {"full_name": profile["nama_lengkap"]},
     })
     auth_user = result.user
-    row = {"id": auth_user.id, **profile, "email": email, "role": "user"}
+    row = {"id": auth_user.id, **profile, "email": email, "role": "pembeli"}
     saved = client.table("profiles").upsert(row).execute()
     return auth_user, (saved.data or [row])[0]
 

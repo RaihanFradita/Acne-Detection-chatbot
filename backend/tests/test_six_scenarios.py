@@ -155,15 +155,15 @@ class SixScenariosTests(unittest.TestCase):
         self.assertTrue(len(rec.products) >= 1)
 
         sunscreen = chatbot_service.process("Cari sunscreen.")
-        self.assertEqual([p.name for p in sunscreen.products], ["Daily UV Sunscreen"])
+        self.assertEqual([p.name for p in sunscreen.products], ["Y.O.U Sunbrella Acne Shield Light Sunscreen SPF 50+ PA++++"])
 
         oily_moist = chatbot_service.process("Ada moisturizer untuk kulit berminyak?")
-        self.assertEqual([p.name for p in oily_moist.products], ["Soothing Gel Moisturizer"])
+        self.assertEqual([p.name for p in oily_moist.products], ["Hanasui 10X Ceramide Probiotics Moisturizer Gel"])
 
         compare = chatbot_service.process("Bandingkan dua produk moisturizer.")
         self.assertEqual(
             {p.name for p in compare.products},
-            {"Hydrating Moisturizer", "Soothing Gel Moisturizer"},
+            {"Hanasui 10X Ceramide Probiotics Moisturizer Gel", "Glad2Glow Centella Allantoin Soothing Gel Moisturizer"},
         )
         self.assertIn("Perbandingan berdasarkan data katalog", compare.reply)
 

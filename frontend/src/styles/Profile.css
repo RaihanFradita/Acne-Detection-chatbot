@@ -1,4 +1,20 @@
 .profile-page { min-height: 100vh; background: #fdfaf7; color: #493b39; }
+.profile-tabs { display:flex; flex-wrap:wrap; gap:9px; margin:22px 0; }
+.profile-tabs button { border:1px solid #eadbd4; border-radius:22px; padding:10px 16px; color:#806a63; background:#fffdfb; }
+.profile-tabs button.active { color:white; background:#df918b; border-color:#df918b; }
+.profile-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.profile-form label { display:grid; gap:6px; color:#806a63; font-size:12px; }
+.profile-form input,.profile-form textarea { width:100%; border:1px solid #e8dcd5; border-radius:8px; padding:10px 12px; background:#fff; color:#493b39; }
+.profile-modal-backdrop { position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:20px; background:#33252288; }
+.profile-modal { width:min(620px,100%); max-height:85vh; overflow:auto; padding:25px; border:1px solid #eee2dc; border-radius:16px; background:#fffdfb; }
+.profile-modal button { margin:5px; padding:9px 14px; border:0; border-radius:20px; color:#fff; background:#df918b; }
+.navbar-notification-wrap { position:relative; }
+.navbar-notification-menu { position:absolute; z-index:40; top:calc(100% + 10px); right:0; width:min(340px,90vw); max-height:400px; overflow:auto; padding:14px; border:1px solid #eee2dc; border-radius:14px; background:#fffdfb; box-shadow:0 12px 32px #493b3922; }
+.navbar-notification-menu header { display:flex; justify-content:space-between; gap:10px; padding-bottom:10px; }
+.navbar-notification-menu header button { border:0; background:none; color:#ad6c65; font-size:11px; }
+.navbar-notification-item { display:grid; gap:5px; width:100%; padding:10px 4px; border:0; border-top:1px solid #f0e5df; background:none; color:#493b39; text-align:left; }
+.navbar-notification-item span,.navbar-notification-item small { color:#806a63; font-size:11px; }
+@media(max-width:650px){.profile-form{grid-template-columns:1fr}}
 .profile-navbar { min-height: 76px; padding: 12px 5%; display: flex; align-items: center; justify-content: space-between; gap: 20px; background: #fffdfb; border-bottom: 1px solid #f0e5df; }
 .profile-navbar .products-brand { flex: 0 0 auto; }
 .profile-navbar .products-brand { color: #493b39; font-size: 20px; font-weight: 700; }

@@ -1,184 +1,25 @@
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { useState } from "react";
-import { ArrowLeft, ShoppingBag, X } from "lucide-react";
+import { ArrowLeft, ShoppingBag } from "lucide-react";
 import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
 import "../styles/Checkout.css";
 
-const formatPrice = (price) =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(price);
+const money = value => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
 
-function Checkout() {
-  const { cartItems, totalItems, totalPrice, vouchers, placeOrder } = useCart();
+export default function Checkout() {
+  const { cartItems, totalItems, totalPrice, clearCart } = useCart();
+  const { profile, authFetch } = useAuth();
   const navigate = useNavigate();
-  const [submitted, setSubmitted] = useState(false);
-  const [qrisOrder, setQrisOrder] = useState(null);
-  const [qrisImageFailed, setQrisImageFailed] = useState(false);
-  const [useVoucher, setUseVoucher] = useState(false);
-  const discount = useVoucher && vouchers > 0 ? Math.min(5000, totalPrice) : 0;
-  const checkoutTotal = totalPrice - discount;
-
-  // Keep checkout mounted while the successful submit navigates to the invoice.
-  if (!cartItems.length && !submitted) return <Navigate to="/produk" replace />;
-
-  return (
-    <main className="checkout-page">
-      <header className="checkout-header">
-        <Link to="/produk" className="checkout-back">
-          <ArrowLeft size={17} /> Kembali ke produk
-        </Link>
-        <Link to="/dashboard" className="checkout-brand">
-          <img className="checkout-brand-logo" src="/rijema-logo-light.png" alt="Rijema Dira" />
-        </Link>
-      </header>
-
-      <div className="checkout-content">
-        <section className="checkout-form-section">
-          <span className="checkout-eyebrow">RIJEMA DIRA</span>
-          <h1>Selesaikan Pesanan</h1>
-          <p className="checkout-intro">
-            Isi alamat pengiriman untuk melanjutkan pesananmu.
-          </p>
-
-          <form
-            className="checkout-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const details = Object.fromEntries(new FormData(event.currentTarget));
-              const order = placeOrder(details);
-              setSubmitted(true);
-              if (details.payment === "qris") setQrisOrder(order);
-              else navigate("/pembayaran-selesai");
-            }}
-          >
-            <h2>Informasi Pengiriman</h2>
-            <label>
-              Nama penerima
-              <input
-                name="name"
-                autoComplete="name"
-                required
-                placeholder="Nama lengkap"
-              />
-            </label>
-            <label>
-              Email
-              <input
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                placeholder="nama@email.com"
-              />
-            </label>
-            <label>
-              Nomor telepon
-              <input
-                name="phone"
-                type="tel"
-                autoComplete="tel"
-                required
-                placeholder="08xxxxxxxxxx"
-              />
-            </label>
-            <label>
-              Alamat lengkap
-              <textarea
-                name="address"
-                autoComplete="street-address"
-                required
-                rows="3"
-                placeholder="Jalan, nomor rumah, RT/RW"
-              />
-            </label>
-            <div className="checkout-location-fields">
-              <label>
-                Kota
-                <input name="city" autoComplete="address-level2" required />
-              </label>
-              <label>
-                Kode pos
-                <input name="postalCode" autoComplete="postal-code" required />
-              </label>
-            </div>
-            <label>
-              Metode pembayaran
-              <select name="payment" defaultValue="qris">
-                <option value="qris">QRIS</option>
-                <option value="cod">Bayar di tempat (COD)</option>
-              </select>
-            </label>
-            {vouchers > 0 && <label className="checkout-voucher"><input type="checkbox" checked={useVoucher} onChange={(event) => setUseVoucher(event.target.checked)} /> Gunakan voucher diskon Rp5.000 ({vouchers} tersedia)<input type="hidden" name="useVoucher" value={useVoucher ? "yes" : "no"} /></label>}
-            <label>
-              Ekspedisi
-              <select name="courier" defaultValue="jne">
-                <option value="jne">JNE</option>
-                <option value="jnt">J&amp;T Express</option>
-                <option value="anteraja">AnterAja</option>
-                <option value="sicepat">SiCepat</option>
-                <option value="rijema">Kurir Rijema Dira</option>
-              </select>
-            </label>
-            <button className="checkout-submit" type="submit">
-              Buat Pesanan · {formatPrice(checkoutTotal)}
-            </button>
-            <p className="checkout-note">
-              Pembayaran QRIS dikonfirmasi setelah kamu mengirim bukti pembayaran kepada admin.
-            </p>
-          </form>
-        </section>
-
-        <aside className="checkout-summary">
-          <h2>
-            <ShoppingBag size={19} /> Ringkasan Pesanan
-          </h2>
-          <p className="checkout-count">{totalItems} produk</p>
-          <div className="checkout-items">
-            {cartItems.map((item) => (
-              <article className="checkout-item" key={item.id}>
-                <img src={item.image} alt={item.name} />
-                <div>
-                  <h3>{item.name}</h3>
-                  <p>
-                    {item.quantity} × {formatPrice(Number(item.price || 0))}
-                  </p>
-                </div>
-                <strong>
-                  {formatPrice(Number(item.price || 0) * item.quantity)}
-                </strong>
-              </article>
-            ))}
-          </div>
-          <div className="checkout-total">
-            <span>Subtotal</span>
-            <strong>{formatPrice(totalPrice)}</strong>
-          </div>
-          {discount > 0 && <div className="checkout-total"><span>Diskon voucher</span><strong>− {formatPrice(discount)}</strong></div>}
-          <div className="checkout-total"><span>Total pembayaran</span><strong>{formatPrice(checkoutTotal)}</strong></div>
-        </aside>
-      </div>
-      {qrisOrder && (
-        <div className="qris-overlay" role="presentation" onClick={() => navigate("/pembayaran-selesai")}>
-          <section className="qris-dialog" role="dialog" aria-modal="true" aria-labelledby="qris-title" onClick={(event) => event.stopPropagation()}>
-            <button className="qris-close" type="button" aria-label="Tutup" onClick={() => navigate("/pembayaran-selesai")}><X size={20} /></button>
-            <span className="checkout-eyebrow">PEMBAYARAN QRIS</span>
-            <h2 id="qris-title">Scan untuk membayar</h2>
-            <p>Pesanan <strong>{qrisOrder.id}</strong> · {formatPrice(qrisOrder.total)}</p>
-            {qrisImageFailed ? (
-              <div className="qris-missing">QRIS belum tersedia. Tambahkan gambar QRIS toko dengan nama <code>qris-rijema.png</code> di folder <code>public</code>.</div>
-            ) : (
-              <img className="qris-image" src="/qris-rijema.png" alt="QRIS Toko Rijema Dira" onError={() => setQrisImageFailed(true)} />
-            )}
-            <p className="qris-hint">Scan QRIS Toko Rijema Dira melalui aplikasi pembayaranmu. Simpan bukti pembayaran untuk konfirmasi.</p>
-            <button className="checkout-submit" type="button" onClick={() => navigate("/pembayaran-selesai")}>Lihat invoice</button>
-          </section>
-        </div>
-      )}
-    </main>
-  );
+  const [payments, setPayments] = useState([]); const [shipping, setShipping] = useState([]);
+  const [invoice, setInvoice] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { authFetch("/api/checkout-options").then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.message); setPayments(d.payment_methods || []); setShipping(d.shipping_methods || []); }).catch(e => setError(e.message || "Opsi checkout gagal dimuat.")); }, [authFetch]);
+  if (!cartItems.length && !invoice) return <Navigate to="/produk" replace />;
+  const submit = async event => {
+    event.preventDefault(); setBusy(true); setError("");
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    try { const r = await authFetch("/api/orders", { method:"POST", body:JSON.stringify({ items:cartItems.map(item=>({product_id:item.id,qty:item.quantity})), payment_method_id:form.payment_method_id, shipping_method_id:form.shipping_method_id, nama_penerima:form.nama_penerima, no_hp_penerima:form.no_hp_penerima, alamat_pengiriman:form.alamat_pengiriman }) }); const d=await r.json(); if(!r.ok)throw new Error(d.message||"Pesanan gagal dibuat."); setInvoice(d.invoice); clearCart(); } catch(e) { setError(e.message); } finally { setBusy(false); }
+  };
+  return <main className="checkout-page"><header className="checkout-header"><Link to="/produk" className="checkout-back"><ArrowLeft size={17}/> Kembali ke produk</Link><Link to="/dashboard" className="checkout-brand"><img className="checkout-brand-logo" src="/rijema-logo-light.png" alt="Rijema Dira"/></Link></header>
+    {invoice ? <section className="checkout-content"><div className="checkout-form-section"><span className="checkout-eyebrow">INVOICE</span><h1>{invoice.nomor_invoice}</h1><p>Status: Menunggu Konfirmasi Admin</p>{(invoice.items||[]).map((item,i)=><p key={i}>{item.nama_produk_snapshot} × {item.qty} — {money(item.subtotal)}</p>)}<p>Subtotal {money(invoice.subtotal_produk)} · Ongkir {money(invoice.ongkir)} · Total {money(invoice.total_bayar)}</p><p>{invoice.nama_pembayaran_snapshot}</p><button className="checkout-submit" onClick={()=>navigate("/dashboard")}>Ke Dashboard</button></div></section> : <div className="checkout-content"><section className="checkout-form-section"><span className="checkout-eyebrow">RIJEMA DIRA</span><h1>Selesaikan Pesanan</h1><form className="checkout-form" onSubmit={submit}><h2>Informasi Pengiriman</h2><label>Nama penerima<input name="nama_penerima" required defaultValue={profile?.nama_lengkap||""}/></label><label>Nomor telepon<input name="no_hp_penerima" required defaultValue={profile?.no_hp||""}/></label><label>Alamat lengkap<textarea name="alamat_pengiriman" rows="3" required defaultValue={profile?.alamat||""}/></label><label>Metode Pembayaran<select name="payment_method_id" required defaultValue="">{payments.length ? payments.map(p=><option key={p.id} value={p.id}>{p.nama_metode}</option>) : <option value="" disabled>Opsi pembayaran belum tersedia</option>}</select></label><label>Metode Pengiriman<select name="shipping_method_id" required defaultValue="">{shipping.length ? shipping.map(s=><option key={s.id} value={s.id}>{s.nama_kurir} · {money(s.ongkir)}</option>) : <option value="" disabled>Opsi pengiriman belum tersedia</option>}</select></label>{error&&<p role="alert">{error}</p>}<button className="checkout-submit" disabled={busy||!payments.length||!shipping.length}>{busy?"Memproses…":"Buat Pesanan · "+money(totalPrice)}</button></form></section><aside className="checkout-summary"><h2><ShoppingBag size={19}/> Ringkasan Pesanan</h2><p className="checkout-count">{totalItems} produk</p>{cartItems.map(item=><article className="checkout-item" key={item.id}><img src={item.image} alt={item.name}/><div><h3>{item.name}</h3><p>{item.quantity} × {money(item.price)}</p></div><strong>{money(item.price*item.quantity)}</strong></article>)}<div className="checkout-total"><span>Total</span><strong>{money(totalPrice)}</strong></div></aside></div>}</main>;
 }
-
-export default Checkout;

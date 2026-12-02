@@ -1,7 +1,7 @@
 [
   {"id":"in_definition","message":"Apa itu jerawat?","expected_intent":"skin_information"},
   {"id":"in_causes","message":"Apa penyebab jerawat?","expected_intent":"skin_information"},
-  {"id":"in_care","message":"Bagaimana cara mengurangi jerawat?","expected_intent":"skin_information"},
+  {"id":"in_care","message":"Bagaimana cara mengurangi jerawat?","expected_intent":"skincare_advice"},
   {"id":"in_lesions","message":"Apa perbedaan komedo dan papula?","expected_intent":"skin_information"},
   {"id":"in_ingredient","message":"Apakah niacinamide cocok untuk kulit berjerawat?","expected_intent":"skin_information"},
   {"id":"in_symptom","message":"Jerawat saya merah dan terasa sakit.","expected_intent":"skin_analysis"},

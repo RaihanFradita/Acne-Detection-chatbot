@@ -7,7 +7,7 @@ from flask import Blueprint, jsonify, request
 from services import supabase_service
 
 auth_blueprint = Blueprint("auth", __name__)
-PROFILE_FIELDS = ("full_name", "phone", "address", "skin_type")
+PROFILE_FIELDS = ("nama_lengkap", "no_hp", "alamat", "jenis_kulit")
 
 
 def _error(message, status):
@@ -38,7 +38,7 @@ def _authenticated():
 @auth_blueprint.post("/api/auth/register")
 def register():
     data = request.get_json(silent=True) or {}
-    full_name = data.get("full_name", "").strip() if isinstance(data.get("full_name"), str) else ""
+    full_name = data.get("nama_lengkap", data.get("full_name", "")).strip() if isinstance(data.get("nama_lengkap", data.get("full_name")), str) else ""
     email = data.get("email", "").strip().lower() if isinstance(data.get("email"), str) else ""
     password = data.get("password")
     if not full_name or len(full_name) > 120:
@@ -48,8 +48,8 @@ def register():
     if not isinstance(password, str) or not 6 <= len(password) <= 128:
         return _error("Password harus terdiri dari 6–128 karakter.", 400)
     profile = {key: data.get(key) for key in PROFILE_FIELDS}
-    profile["full_name"] = full_name
-    for key in ("phone", "address", "skin_type"):
+    profile["nama_lengkap"] = full_name
+    for key in ("no_hp", "alamat", "jenis_kulit"):
         if profile[key] is not None and not isinstance(profile[key], str):
             return _error(f"Field {key} harus berupa teks.", 400)
     try:
@@ -99,7 +99,7 @@ def update_profile():
     values = {key: data[key] for key in PROFILE_FIELDS if key in data}
     if not values or any(not isinstance(value, str) for value in values.values()):
         return _error("Profil tidak valid atau tidak ada perubahan.", 400)
-    if "full_name" in values and not values["full_name"].strip():
+    if "nama_lengkap" in values and not values["nama_lengkap"].strip():
         return _error("Nama lengkap wajib diisi.", 400)
     try:
         profile = supabase_service.update_profile(user.id, values)

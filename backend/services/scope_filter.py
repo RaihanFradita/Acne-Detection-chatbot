@@ -130,6 +130,7 @@ ADVICE_CUES = (
     "saran", "solusi", "mengatasinya", "mengatasi", "merawatnya", "merawat",
     "cara mengatasinya", "cara merawat", "mencegahnya", "mencegah", "tips",
     "langkah", "penanganan", "perawatan", "kandungan", "bahan aktif", "rutinitas",
+    "cara mengurangi", "cara mencegah",
 )
 INFO_QUESTION_STARTS = (
     "apa itu", "apa pengertian", "definisi", "apa penyebab", "penyebab",

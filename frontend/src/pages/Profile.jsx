@@ -1,53 +1,21 @@
-import { Link } from "react-router-dom";
-import { ArrowLeft, PackageCheck, Star, Coins } from "lucide-react";
-import { useState } from "react";
-import { useCart } from "../context/CartContext";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import NavbarTools from "../components/NavbarTools";
+import { useAuth } from "../context/AuthContext";
 import "../styles/Profile.css";
 
-const money = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
-const stages = ["Belum bayar", "Dikemas", "Dikirim", "Sampai tujuan"];
-
-function Profile() {
-  const { orders, points, vouchers, redeemPoints, confirmQrisPayment, confirmDelivery } = useCart();
-  const [ratings, setRatings] = useState({});
-  const [qrisImageAvailable, setQrisImageAvailable] = useState(true);
-  let user = {};
-  try { user = JSON.parse(localStorage.getItem("rijemaUser")) || {}; } catch { /* guest profile */ }
-  const name = user.name || user.email?.split("@")[0] || "Pelanggan Rijema Dira";
-
-  return (
-    <div className="profile-page">
-      <header className="profile-navbar">
-        <Link to="/dashboard" className="products-brand"><img className="products-logo" src="/rijema-logo-light.png" alt="Rijema Dira" /></Link>
-        <nav className="products-nav-links"><Link to="/dashboard">Beranda</Link><Link to="/produk">Produk</Link></nav>
-        <NavbarTools />
-      </header>
-      <main className="profile-content">
-        <Link to="/dashboard" className="profile-back"><ArrowLeft size={16} /> Kembali</Link>
-        <section className="profile-welcome">
-          <div><span className="profile-eyebrow">AKUN SAYA</span><h1>Halo, {name}</h1><p>Lacak pesanan dan kumpulkan poin belanja Rijema Dira.</p></div>
-          <div className="profile-points"><Coins size={24} /><span>Poin kamu</span><strong>{points}</strong><small>{vouchers} voucher diskon Rp5.000 tersedia</small></div>
-        </section>
-        <section className="profile-rewards"><h2>Program poin</h2><p>Setiap produk yang dibeli memberikan <strong>10 poin</strong>. Tukarkan <strong>150 poin</strong> untuk diskon <strong>Rp5.000</strong>.</p><div className="points-progress"><span style={{ width: `${Math.min((points % 150) / 150 * 100, 100)}%` }} /></div><small>{points % 150} / 150 poin menuju voucher berikutnya</small><button className="redeem-points" type="button" disabled={points < 150} onClick={redeemPoints}>Tukar 150 poin jadi voucher Rp5.000</button></section>
-        <section className="profile-orders">
-          <h2><PackageCheck size={20} /> Pesanan saya</h2>
-          {!orders.length ? <div className="profile-empty"><p>Belum ada pesanan. Pesananmu akan muncul di sini setelah checkout.</p><Link to="/produk">Mulai belanja</Link></div> : [...orders].reverse().map((order) => {
-            const activeStage = order.status === "Menunggu pembayaran QRIS" ? 0 : order.status === "Dikemas" ? 1 : order.status === "Dikirim" ? 2 : order.status === "Sampai tujuan" ? 3 : 1;
-            return <article className="profile-order" key={order.id}>
-              <div className="profile-order-heading"><div><span>Pesanan {order.id}</span><small>{new Date(order.createdAt).toLocaleDateString("id-ID")}</small></div><strong>{money(order.total)}</strong></div>
-              <div className="profile-order-meta"><span>{order.courierName || order.courier}</span><span>{order.trackingNumber}</span></div>
-              <div className="order-progress">{stages.map((stage, index) => <div className={`order-stage ${index <= activeStage ? "active" : ""}`} key={stage}><i /> <span>{stage}</span></div>)}</div>
-              {order.status === "Menunggu pembayaran QRIS" && <div className="profile-order-action"><p>QRIS belum dibayar. Scan kode berikut untuk melanjutkan pembayaran.</p>{qrisImageAvailable ? <img className="profile-qris" src="/qris-rijema.png" alt="QRIS Toko Rijema Dira" onError={() => setQrisImageAvailable(false)} /> : <span className="profile-qris-missing">QRIS toko belum tersedia. Tambahkan qris-rijema.png di folder public.</span>}<button type="button" onClick={() => confirmQrisPayment(order.id)}>Saya sudah membayar</button></div>}
-              {order.status === "Dikirim" && <div className="profile-order-action"><p>Pesanan sudah dikirim. Konfirmasi setelah paket sampai.</p><select aria-label="Beri penilaian" value={ratings[order.id] || ""} onChange={(event) => setRatings({ ...ratings, [order.id]: event.target.value })}><option value="">Pilih penilaian</option>{[5, 4, 3, 2, 1].map((n) => <option value={n} key={n}>{n} bintang</option>)}</select><button type="button" disabled={!ratings[order.id]} onClick={() => confirmDelivery(order.id, Number(ratings[order.id]))}><Star size={15} /> Sampai tujuan & beri penilaian</button></div>}
-              {order.status === "Sampai tujuan" && <p className="profile-delivered">Pesanan sampai tujuan · Penilaian {order.rating ? `${order.rating} / 5` : "belum diberikan"}</p>}
-              <div className="profile-order-products">{order.items.map((item) => <span key={item.id}>{item.name} × {item.quantity}</span>)}</div>
-            </article>;
-          })}
-        </section>
-      </main>
-    </div>
-  );
+const money = n => new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(n||0);
+export default function Profile(){
+ const {profile,authFetch,updateProfile,notifications,markAsRead,markAllAsRead}=useAuth();const [orders,setOrders]=useState([]);const [reviews,setReviews]=useState([]);const [tab,setTab]=useState("account");const [invoice,setInvoice]=useState(null);const [message,setMessage]=useState("");const [params]=useSearchParams();
+ const refresh=async()=>{const r=await authFetch("/api/orders");if(r.ok)setOrders((await r.json()).orders||[]);};
+ useEffect(()=>{if(params.get("tab")==="notifications")setTab("notifications");refresh();if(profile?.role==="admin")authFetch("/api/reviews").then(r=>r.json()).then(d=>setReviews(d.reviews||[]));},[authFetch,profile?.role,params]);
+ const action=async(id,endpoint,body)=>{const r=await authFetch(`/api/orders/${id}/${endpoint}`,{method:endpoint==="reviews"?"POST":"PATCH",body:body?JSON.stringify(body):undefined});setMessage(r.ok?"Berhasil diperbarui.":"Permintaan gagal.");refresh();};
+ const showInvoice=async id=>{const r=await authFetch(`/api/orders/${id}/invoice`);if(r.ok)setInvoice((await r.json()).invoice);};
+ return <div className="profile-page"><header className="profile-navbar"><Link to="/dashboard" className="products-brand"><img className="products-logo" src="/rijema-logo-light.png" alt="Rijema Dira"/></Link><nav className="products-nav-links"><Link to="/dashboard">Beranda</Link><Link to="/produk">Produk</Link></nav><NavbarTools/></header><main className="profile-content"><Link to="/dashboard" className="profile-back"><ArrowLeft size={16}/> Kembali</Link><section className="profile-welcome"><div><span className="profile-eyebrow">AKUN RIJEMA DIRA</span><h1>{profile?.role==="admin"?"Panel Admin":"Profil Saya"}</h1><p>{profile?.nama_lengkap} · {profile?.email}</p></div></section><nav className="profile-tabs">{(profile?.role==="admin"?["orders","reviews","notifications","account"]:["account","orders","notifications"]).map(t=><button className={tab===t?"active":""} key={t} onClick={()=>setTab(t)}>{({account:"Profil Saya",orders:profile?.role==="admin"?"Kelola Pesanan":"Pesanan & Invoice",reviews:"Ulasan Pembeli",notifications:"Notifikasi"})[t]}</button>)}</nav>
+ {tab==="account"&&<section className="profile-orders"><h2>{profile?.role==="admin"?"Profil Admin":"Profil Saya"}</h2><form className="profile-form" onSubmit={async e=>{e.preventDefault();try{await updateProfile(Object.fromEntries(new FormData(e.currentTarget)));setMessage("Profil tersimpan.")}catch(err){setMessage(err.message)}}}><label>Nama lengkap<input name="nama_lengkap" defaultValue={profile?.nama_lengkap||""}/></label><label>Email<input value={profile?.email||""} readOnly/></label><label>Nomor HP<input name="no_hp" defaultValue={profile?.no_hp||""}/></label><label>Alamat<textarea name="alamat" defaultValue={profile?.alamat||""}/></label><label>Jenis kulit<input name="jenis_kulit" defaultValue={profile?.jenis_kulit||""}/></label><button className="redeem-points">Simpan Profil</button><span>{message}</span></form></section>}
+ {tab==="orders"&&<section className="profile-orders"><h2>{profile?.role==="admin"?"Kelola Pesanan Masuk":"Pesanan & Invoice Saya"}</h2>{orders.map(o=><article className="profile-order" key={o.id}><div className="profile-order-heading"><div><span>{o.nomor_invoice}</span><small>{o.status_pengiriman} · {o.status_pembayaran}</small></div><strong>{money(o.total_bayar)}</strong></div>{o.buyer&&<p>{o.buyer.nama_lengkap} · {o.buyer.email}</p>}<div className="profile-order-products">{o.items?.map((i,n)=><span key={n}>{i.nama_produk_snapshot} × {i.qty}</span>)}</div><div className="profile-order-action"><button onClick={()=>showInvoice(o.id)}>Lihat Invoice</button>{profile?.role==="admin"&&o.status_pengiriman==="menunggu_konfirmasi"&&<button onClick={()=>action(o.id,"approve")}>Setujui & Kemas</button>}{profile?.role==="admin"&&o.status_pengiriman==="proses"&&<button onClick={()=>action(o.id,"ship",{nomor_resi:prompt("Nomor resi (opsional)")||""})}>Kirim Barang</button>}{profile?.role==="pembeli"&&o.status_pengiriman==="terkirim"&&<button onClick={()=>action(o.id,"deliver")}>Barang Telah Sampai</button>}{profile?.role==="pembeli"&&o.status_pengiriman==="selesai"&&<form onSubmit={e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));action(o.id,"reviews",{product_id:f.product_id,rating:f.rating,ulasan:f.ulasan})}}><select name="product_id">{o.items?.map((i,n)=><option key={n} value={i.product_id}>{i.nama_produk_snapshot}</option>)}</select><select name="rating">{[5,4,3,2,1].map(n=><option key={n}>{n}</option>)}</select><input name="ulasan" placeholder="Ulasan" required/><button>Beri Rating & Ulasan</button></form>}</div></article>)}</section>}
+ {tab==="reviews"&&<section className="profile-orders"><h2>Ulasan Pembeli</h2>{reviews.map(r=><article className="profile-order" key={r.id}>★ {r.rating}/5 — {r.ulasan}</article>)}</section>}
+ {tab==="notifications"&&<section className="profile-orders"><h2>Notifikasi</h2><button className="redeem-points" onClick={markAllAsRead}>Tandai semua dibaca</button>{notifications.map(n=><article className="profile-order" key={n.id} onClick={()=>markAsRead(n.id)}><b>{n.judul}</b><p>{n.pesan}</p><small>{n.created_at}</small></article>)}</section>}
+ </main>{invoice&&<div className="profile-modal-backdrop"><section className="profile-modal"><button onClick={()=>setInvoice(null)}>Tutup</button><h2>{invoice.nomor_invoice}</h2><p>{invoice.nama_penerima} · {invoice.alamat_pengiriman}</p>{invoice.items?.map((i,n)=><p key={n}>{i.nama_produk_snapshot} × {i.qty} — {money(i.subtotal)}</p>)}<strong>Total {money(invoice.total_bayar)}</strong><button onClick={()=>window.print()}>Cetak Invoice</button></section></div>}</div>;
 }
-
-export default Profile;

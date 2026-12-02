@@ -12,25 +12,32 @@ import Admin from "./pages/Admin";
 import AdminLogin from "./pages/AdminLogin";
 
 import { CartProvider } from "./context/CartContext";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+
+function Protected({ children }) {
+  const { token } = useAuth();
+  return token ? children : <Navigate to="/login" replace />;
+}
 
 function App() {
   return (
-    <CartProvider>
+    <AuthProvider><CartProvider>
       <Routes>
         <Route path="/" element={<Navigate to="/login" replace />} />
 
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
         <Route path="/chatbot" element={<Chatbot />} />
         <Route path="/produk" element={<Products />} />
-        <Route path="/checkout" element={<Checkout />} />
+        <Route path="/checkout" element={<Protected><Checkout /></Protected>} />
         <Route path="/pembayaran-selesai" element={<PaymentComplete />} />
-        <Route path="/profil" element={<Profile />} />
+        <Route path="/profile" element={<Protected><Profile /></Protected>} />
+        <Route path="/profil" element={<Navigate to="/profile" replace />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/login-admin" element={<AdminLogin />} />
       </Routes>
-    </CartProvider>
+    </CartProvider></AuthProvider>
   );
 }
 

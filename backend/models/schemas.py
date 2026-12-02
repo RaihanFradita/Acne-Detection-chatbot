@@ -58,7 +58,8 @@ class StoreProduct(BaseModel):
     category: Literal["Cleanser", "Moisturizer", "Serum", "Sunscreen"]
     price: int = Field(ge=0)
     rating: float = Field(ge=0, le=5)
-    image: AnyHttpUrl
+    # Storefront assets may be served from the app's public directory.
+    image: str = Field(min_length=1)
     description: str = Field(min_length=1)
     ingredients: list[str]
     skin: str = Field(min_length=1)

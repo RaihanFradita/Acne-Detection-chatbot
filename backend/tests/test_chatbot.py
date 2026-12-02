@@ -71,7 +71,7 @@ class ChatbotTests(unittest.TestCase):
     def test_product_search_returns_actual_catalog_products_without_llm(self, chat):
         result = chatbot_service.process("Ada sunscreen?")
         self.assertEqual(result.products[0].id, 3)
-        self.assertEqual(result.products[0].name, "Daily UV Sunscreen")
+        self.assertEqual(result.products[0].name, "Y.O.U Sunbrella Acne Shield Light Sunscreen SPF 50+ PA++++")
         self.assertEqual(result.products[0].price, 95000)
         chat.assert_not_called()
 

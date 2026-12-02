@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import "../styles/auth.css";
+import { useAuth } from "../context/AuthContext";
 
 function Register() {
   const [showPassword, setShowPassword] = useState(false);
@@ -9,6 +10,7 @@ function Register() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const { register } = useAuth();
 
   const handleRegister = async (e) => {
     e.preventDefault();
@@ -23,18 +25,12 @@ function Register() {
     setError("");
     setSubmitting(true);
     try {
-      const response = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.fullName.value,
+      await register({
+          nama_lengkap: form.fullName.value,
           email: form.email.value,
           password: form.password.value,
-        }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || "Pendaftaran gagal.");
-      navigate("/login", { state: { message: "Pendaftaran berhasil. Silakan masuk." } });
+      navigate("/dashboard");
     } catch (requestError) {
       setError(requestError.message || "Tidak dapat terhubung ke server.");
     } finally {

@@ -1,123 +1,126 @@
-"""Order, invoice, and fulfillment endpoints."""
+"""Checkout, invoice, and fulfillment endpoints for the live Supabase schema."""
 
 from datetime import datetime, timezone
-
 from flask import Blueprint, jsonify, request
-
 from routes.auth_routes import _authenticated, _error
 from services import supabase_service as service
 
 order_blueprint = Blueprint("orders", __name__)
-PAYMENT_METHODS = {"Transfer Bank", "QRIS", "E-Wallet", "COD"}
 
 
-def _notification(target_role, kind, title, message, order_id, recipient_id=None):
-    service.create_notification({"target_role": target_role, "type": kind, "title": title,
-                                 "message": message, "order_id": order_id,
-                                 "recipient_id": recipient_id})
+def _notify(target_role, tipe, judul, pesan, invoice_id, user_id=None):
+    service.create_notification({"target_role": target_role, "tipe": tipe, "judul": judul,
+                                 "pesan": pesan, "invoice_id": invoice_id, "user_id": user_id})
 
 
-def _invoice(order, profile):
-    return {"store": "Rijema Dira", "invoice_number": order["invoice_number"],
-            "date": order["created_at"], "buyer": profile, "payment_method": order["payment_method"],
-            "items": order["items"], "subtotal": order["subtotal"],
-            "shipping_cost": order["shipping_cost"], "total_amount": order["total_amount"],
-            "order_status": order["order_status"]}
+@order_blueprint.get("/api/checkout-options")
+def checkout_options():
+    client = service.db()
+    payments = client.table("payment_methods").select("*").eq("is_active", True).execute().data or []
+    shipping = client.table("shipping_methods").select("*").eq("is_active", True).execute().data or []
+    return jsonify({"ok": True, "payment_methods": payments, "shipping_methods": shipping})
 
 
 @order_blueprint.post("/api/orders")
 def create_order():
     user, profile, error = _authenticated()
     if error: return error
-    if profile.get("role") != "user": return _error("Akses hanya untuk pembeli.", 403)
+    if profile.get("role") != "pembeli": return _error("Akses hanya untuk pembeli.", 403)
     data = request.get_json(silent=True) or {}
-    required = ("payment_method", "shipping_address", "recipient_name", "recipient_phone")
-    if any(not isinstance(data.get(field), str) or not data[field].strip() for field in required):
-        return _error("Metode pembayaran dan data penerima wajib diisi.", 400)
-    if data["payment_method"] not in PAYMENT_METHODS: return _error("Metode pembayaran tidak valid.", 400)
-    products = service.products_by_id()
     items = data.get("items")
     if not isinstance(items, list) or not items: return _error("Keranjang pesanan kosong.", 400)
-    normalized, subtotal = [], 0
-    for item in items:
-        try:
-            pid, quantity = int(item["product_id"]), int(item["quantity"])
-            product = products[pid]
-        except (TypeError, ValueError, KeyError):
-            return _error("Produk pesanan tidak valid.", 400)
-        if quantity < 1 or quantity > 100: return _error("Jumlah produk tidak valid.", 400)
-        line = product["price"] * quantity
-        subtotal += line
-        normalized.append({"product_id": pid, "name": product["name"], "category": product["category"],
-                           "price": product["price"], "quantity": quantity, "subtotal": line,
-                           "image": product["image"]})
-    invoice_no = service.create_invoice_number()
-    payload = {"invoice_number": invoice_no, "user_id": user.id, "items": normalized,
-               "subtotal": subtotal, "shipping_cost": 0, "total_amount": subtotal,
-               "payment_method": data["payment_method"], "payment_status": "pending",
-               "shipping_address": data["shipping_address"].strip(),
-               "recipient_name": data["recipient_name"].strip(), "recipient_phone": data["recipient_phone"].strip(),
-               "notes": data.get("notes"), "order_status": "menunggu_persetujuan"}
+    if not all(isinstance(data.get(k), str) and data[k].strip() for k in ("payment_method_id", "shipping_method_id", "alamat_pengiriman", "nama_penerima", "no_hp_penerima")):
+        return _error("Metode pembayaran, pengiriman, dan data penerima wajib diisi.", 400)
+    client = service.db()
     try:
-        order = service.db().table("orders").insert(payload).execute().data[0]
-        name = profile.get("full_name", "Pembeli")
-        _notification("admin", "new_order", "Pesanan Baru Masuk",
-                      f"{name} membuat pesanan {invoice_no}.", order["id"])
-        return jsonify({"ok": True, "order": order, "invoice": _invoice(order, profile)}), 201
-    except Exception: return _error("Pesanan gagal disimpan.", 500)
+        payment = client.table("payment_methods").select("*").eq("id", data["payment_method_id"]).eq("is_active", True).single().execute().data
+        shipping = client.table("shipping_methods").select("*").eq("id", data["shipping_method_id"]).eq("is_active", True).single().execute().data
+        products = service.products_by_id()
+        normalized, subtotal = [], 0
+        for item in items:
+            pid, qty = int(item["product_id"]), int(item["qty"])
+            product = products[pid]
+            if qty < 1 or qty > 100: raise ValueError("qty")
+            line = int(product["price"]) * qty
+            subtotal += line
+            normalized.append({"product_id": pid, "nama_produk_snapshot": product["name"], "qty": qty,
+                               "harga_satuan": product["price"], "subtotal": line})
+        invoice = client.table("invoices").insert({
+            "nomor_invoice": service.create_invoice_number(), "user_id": user.id,
+            "shipping_method_id": shipping["id"], "nama_kurir_snapshot": shipping["nama_kurir"],
+            "ongkir": shipping["ongkir"], "alamat_pengiriman": data["alamat_pengiriman"],
+            "nama_penerima": data["nama_penerima"], "no_hp_penerima": data["no_hp_penerima"],
+            "payment_method_id": payment["id"], "nama_pembayaran_snapshot": payment["nama_metode"],
+            "subtotal_produk": subtotal, "total_bayar": subtotal + int(shipping["ongkir"]),
+            "status_pembayaran": "menunggu_verifikasi", "status_pengiriman": "menunggu_konfirmasi"
+        }).execute().data[0]
+        for row in normalized:
+            # Live products use UUIDs; shared catalog IDs are only supported as fallback when product IDs are integers.
+            product_rows = client.table("products").select("id,harga,stok,nama_produk").eq("id", str(row["product_id"])).execute().data or []
+            product_id = product_rows[0]["id"] if product_rows else str(row["product_id"])
+            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{**row, "product_id": product_id}}).execute()
+            if product_rows and product_rows[0].get("stok") is not None:
+                client.table("products").update({"stok": max(0, product_rows[0]["stok"] - row["qty"])}).eq("id", product_id).execute()
+        _notify("admin", "new_order", "Pesanan Baru Masuk", f"{profile.get('nama_lengkap','Pembeli')} membuat pesanan {invoice['nomor_invoice']}.", invoice["id"])
+        invoice["items"] = service.invoice_items(invoice["id"])
+        return jsonify({"ok": True, "invoice": invoice}), 201
+    except (KeyError, TypeError, ValueError):
+        return _error("Produk atau jumlah pesanan tidak valid.", 400)
+    except Exception:
+        return _error("Pesanan gagal disimpan.", 500)
 
 
 @order_blueprint.get("/api/orders")
 def list_orders():
     user, profile, error = _authenticated()
     if error: return error
-    query = service.db().table("orders").select("*").order("created_at", desc=True)
-    if profile.get("role") != "admin": query = query.eq("user_id", user.id)
-    orders = query.execute().data or []
-    if profile.get("role") == "admin":
-        for order in orders:
-            rows = service.db().table("profiles").select("full_name,email,phone").eq("id", order["user_id"]).limit(1).execute().data
-            order["buyer"] = rows[0] if rows else None
-    return jsonify({"ok": True, "orders": orders})
+    query = service.db().table("invoices").select("*").order("created_at", desc=True)
+    if profile.get("role") == "pembeli": query = query.eq("user_id", user.id)
+    invoices = query.execute().data or []
+    return jsonify({"ok": True, "orders": [service.invoice_detail(inv) for inv in invoices]})
 
 
-@order_blueprint.get("/api/orders/<order_id>/invoice")
-def get_invoice(order_id):
+@order_blueprint.get("/api/orders/<invoice_id>/invoice")
+def invoice_detail(invoice_id):
     user, profile, error = _authenticated()
     if error: return error
-    order = service.fetch_order(order_id)
-    if not order: return _error("Pesanan tidak ditemukan.", 404)
-    if profile.get("role") != "admin" and order["user_id"] != user.id: return _error("Akses ditolak.", 403)
-    rows = service.db().table("profiles").select("*").eq("id", order["user_id"]).limit(1).execute().data
-    return jsonify({"ok": True, "invoice": _invoice(order, rows[0] if rows else {})})
+    invoice = service.fetch_order(invoice_id)
+    if not invoice: return _error("Invoice tidak ditemukan.", 404)
+    if profile.get("role") == "pembeli" and invoice["user_id"] != user.id: return _error("Akses ditolak.", 403)
+    detail = service.invoice_detail(invoice)
+    detail["buyer"] = service.db().table("profiles").select("nama_lengkap,email,no_hp").eq("id", invoice["user_id"]).limit(1).execute().data[0]
+    return jsonify({"ok": True, "invoice": detail})
 
 
-def _transition(order_id, role, before, after, timestamp, notification_type, title, message_fn):
+def _transition(invoice_id, role, from_status, updates, target, kind, title, message):
     user, profile, error = _authenticated()
     if error: return error
     if profile.get("role") != role: return _error("Akses ditolak.", 403)
-    order = service.fetch_order(order_id)
-    if not order: return _error("Pesanan tidak ditemukan.", 404)
-    if role == "user" and order["user_id"] != user.id: return _error("Akses ditolak.", 403)
-    if order["order_status"] != before: return _error("Status pesanan tidak mendukung tindakan ini.", 409)
-    updated = service.db().table("orders").update({"order_status": after, timestamp: datetime.now(timezone.utc).isoformat()}).eq("id", order_id).eq("order_status", before).execute().data
-    if not updated: return _error("Status pesanan sudah berubah.", 409)
-    target = "admin" if role == "user" else "user"
-    recipient = None if target == "admin" else order["user_id"]
-    _notification(target, notification_type, title, message_fn(order, profile), order_id, recipient)
-    return jsonify({"ok": True, "order": updated[0]})
+    invoice = service.fetch_order(invoice_id)
+    if not invoice: return _error("Invoice tidak ditemukan.", 404)
+    if role == "pembeli" and invoice["user_id"] != user.id: return _error("Akses ditolak.", 403)
+    field, expected = next(iter(from_status.items()))
+    if invoice[field] != expected: return _error("Status invoice tidak mendukung tindakan ini.", 409)
+    changes = {**updates, "updated_at": datetime.now(timezone.utc).isoformat()}
+    updated = service.db().table("invoices").update(changes).eq("id", invoice_id).eq(field, expected).execute().data
+    if not updated: return _error("Status invoice sudah berubah.", 409)
+    _notify(target, kind, title, message(invoice, profile), invoice_id, invoice["user_id"] if target == "pembeli" else None)
+    return jsonify({"ok": True, "invoice": updated[0]})
 
 
-@order_blueprint.patch("/api/orders/<order_id>/approve")
-def approve(order_id):
-    return _transition(order_id, "admin", "menunggu_persetujuan", "dikemas", "approved_at", "order_approved", "Pesanan Disetujui", lambda o,p: f"Pesanan {o['invoice_number']} telah disetujui admin dan sedang dikemas.")
+@order_blueprint.patch("/api/orders/<invoice_id>/approve")
+def approve(invoice_id):
+    return _transition(invoice_id, "admin", {"status_pembayaran":"menunggu_verifikasi"}, {"status_pembayaran":"berhasil","status_pengiriman":"proses"}, "pembeli", "order_approved", "Pembayaran Disetujui", lambda i,p:f"Pesanan {i['nomor_invoice']} telah disetujui admin dan sedang dikemas.")
 
 
-@order_blueprint.patch("/api/orders/<order_id>/ship")
-def ship(order_id):
-    return _transition(order_id, "admin", "dikemas", "dikirim", "shipped_at", "order_shipped", "Pesanan Dikirim", lambda o,p: f"Barang pesanan {o['invoice_number']} sedang dikirim!")
+@order_blueprint.patch("/api/orders/<invoice_id>/ship")
+def ship(invoice_id):
+    data = request.get_json(silent=True) or {}
+    changes = {"status_pengiriman":"terkirim"}
+    if isinstance(data.get("nomor_resi"), str): changes["nomor_resi"] = data["nomor_resi"].strip()
+    return _transition(invoice_id, "admin", {"status_pengiriman":"proses"}, changes, "pembeli", "order_shipped", "Pesanan Dikirim", lambda i,p:f"Barang pesanan {i['nomor_invoice']} sedang dikirim!")
 
 
-@order_blueprint.patch("/api/orders/<order_id>/deliver")
-def deliver(order_id):
-    return _transition(order_id, "user", "dikirim", "selesai", "delivered_at", "order_delivered", "Pesanan Telah Sampai", lambda o,p: f"Pembeli {p.get('full_name','')} mengonfirmasi barang pesanan {o['invoice_number']} telah sampai.")
+@order_blueprint.patch("/api/orders/<invoice_id>/deliver")
+def deliver(invoice_id):
+    return _transition(invoice_id, "pembeli", {"status_pengiriman":"terkirim"}, {"status_pengiriman":"selesai"}, "admin", "order_delivered", "Pesanan Diterima", lambda i,p:f"Pembeli {p.get('nama_lengkap','')} mengonfirmasi barang pesanan {i['nomor_invoice']} telah sampai.")

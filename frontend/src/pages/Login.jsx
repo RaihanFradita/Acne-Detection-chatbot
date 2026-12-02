@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import "../styles/auth.css";
+import { useAuth } from "../context/AuthContext";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
@@ -9,6 +10,7 @@ function Login() {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const { login } = useAuth();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -16,14 +18,7 @@ function Login() {
     setSubmitting(true);
     const form = new FormData(e.currentTarget);
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || "Login gagal.");
-      localStorage.setItem("rijemaUser", JSON.stringify(result.user));
+      await login(form.get("email"), form.get("password"));
       navigate("/dashboard");
     } catch (requestError) {
       setError(requestError.message || "Tidak dapat terhubung ke server.");

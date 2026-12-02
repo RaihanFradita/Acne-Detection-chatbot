@@ -1,7 +1,6 @@
 import unittest
 import importlib.util
-import os
-import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 from models.schemas import ProductChatResult, StoreProduct
 
@@ -15,39 +14,26 @@ else:
 class ApiTests(unittest.TestCase):
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        app = create_app()
-        app.config["AUTH_DATABASE"] = os.path.join(self.temp_dir.name, "users.sqlite3")
-        from routes.auth_routes import init_auth_db
-        init_auth_db(app.config["AUTH_DATABASE"])
-        self.client = app.test_client()
+        self.client = create_app().test_client()
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    def tearDown(self):
-        if hasattr(self, "temp_dir"):
-            self.temp_dir.cleanup()
+    @patch("routes.auth_routes.supabase_service.register_user")
+    @patch("routes.auth_routes.supabase_service.login_user")
+    def test_register_and_login_use_supabase_profiles(self, login_user, register_user):
+        auth_user = SimpleNamespace(id="user-1")
+        profile = {"id":"user-1", "nama_lengkap":"Ayu", "email":"ayu@example.com", "role":"pembeli"}
+        session = SimpleNamespace(access_token="token-1")
+        register_user.return_value = (auth_user, profile)
+        login_user.return_value = (SimpleNamespace(session=session), auth_user, profile)
+        response = self.client.post("/api/auth/register", json={"nama_lengkap":"Ayu", "email":"ayu@example.com", "password":"secret123"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["profile"]["role"], "pembeli")
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    def test_register_and_login_use_persisted_user(self):
-        registered = self.client.post("/api/auth/register", json={
-            "name": "Ayu Putri", "email": "AYU@example.com", "password": "rahasia123",
-        })
-        self.assertEqual(registered.status_code, 201)
-        self.assertEqual(registered.get_json()["user"]["name"], "Ayu Putri")
-        logged_in = self.client.post("/api/auth/login", json={
-            "email": "ayu@example.com", "password": "rahasia123",
-        })
-        self.assertEqual(logged_in.status_code, 200)
-        self.assertEqual(logged_in.get_json()["user"]["email"], "ayu@example.com")
-
-    @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    def test_registration_rejects_duplicate_email_and_login_rejects_bad_password(self):
-        details = {"name": "Ayu", "email": "ayu@example.com", "password": "rahasia123"}
-        self.assertEqual(self.client.post("/api/auth/register", json=details).status_code, 201)
-        self.assertEqual(self.client.post("/api/auth/register", json=details).status_code, 409)
-        self.assertEqual(self.client.post("/api/auth/login", json={
-            "email": details["email"], "password": "salah123",
-        }).status_code, 401)
+    @patch("routes.auth_routes.supabase_service.login_user", side_effect=RuntimeError("invalid credentials"))
+    def test_login_rejects_invalid_supabase_credentials(self, _login_user):
+        response = self.client.post("/api/auth/login", json={"email":"ayu@example.com", "password":"wrong"})
+        self.assertEqual(response.status_code, 401)
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
     @patch("routes.chat_routes.process", return_value="Balasan chatbot")

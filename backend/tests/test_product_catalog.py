@@ -10,12 +10,12 @@ class ProductCatalogTests(unittest.TestCase):
     def test_catalog_is_the_existing_store_data(self):
         products = product_catalog.list_products()
         self.assertEqual(len(products), 6)
-        self.assertEqual(product_catalog.get_by_ids([3])[0].name, "Daily UV Sunscreen")
+        self.assertEqual(product_catalog.get_by_ids([3])[0].name, "Y.O.U Sunbrella Acne Shield Light Sunscreen SPF 50+ PA++++")
         self.assertEqual(product_catalog.get_by_ids([3])[0].price, 95000)
 
     def test_category_search_returns_actual_sunscreen(self):
         products = product_catalog.search("Ada sunscreen?")
-        self.assertEqual([product.name for product in products], ["Daily UV Sunscreen"])
+        self.assertEqual([product.name for product in products], ["Y.O.U Sunbrella Acne Shield Light Sunscreen SPF 50+ PA++++"])
 
     def test_skin_filter_uses_only_catalog_skin_metadata(self):
         products = product_catalog.search("produk untuk kulit berminyak")
