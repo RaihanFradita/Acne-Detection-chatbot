@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useCart } from "../context/CartContext";
 import CartDrawer from "../components/CartDrawer";
+import NavbarTools from "../components/NavbarTools";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
@@ -92,6 +93,7 @@ function Products() {
             <span>Keranjang</span>
             <b>{totalItems}</b>
           </button>
+          <NavbarTools hideCart />
         </div>
       </header>
 

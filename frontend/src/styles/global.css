@@ -38,6 +38,18 @@ button {
   cursor: pointer;
 }
 
+.navbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
+.navbar-tool { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 8px 12px; border: 1px solid #f0e2dc; border-radius: 24px; background: #fffaf7; color: #805d56; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.navbar-tool:hover { background: #fbeae6; }
+.navbar-tool b { min-width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%; background: #d98e89; color: #fff; font-size: 10px; }
+@media (max-width: 640px) {
+  .navbar-tools { gap: 5px; }
+  .navbar-tool { min-height: 35px; gap: 5px; padding: 7px 9px; font-size: 0; }
+  .navbar-tool svg, .navbar-tool b { flex: none; }
+  .navbar-tool b { font-size: 10px; }
+  .navbar-profile-link { max-width: 40px; overflow: hidden; }
+}
+
 a {
   text-decoration: none;
 }

@@ -186,6 +186,35 @@
   font-size: 17px;
 }
 
+.qris-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #261a18a8;
+}
+.qris-dialog {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 32px;
+  border-radius: 16px;
+  background: #fffdfb;
+  text-align: center;
+  box-shadow: 0 20px 60px #0003;
+}
+.qris-dialog h2 { margin: 8px 0; color: #49332f; font: 600 25px Georgia, serif; }
+.qris-dialog > p { color: #806a63; font-size: 13px; line-height: 1.6; }
+.qris-close { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: #f7eee9; color: #634a44; cursor: pointer; }
+.qris-image { display: block; width: min(260px, 100%); aspect-ratio: 1; margin: 20px auto; object-fit: contain; border: 1px solid #eee2dc; border-radius: 10px; background: white; }
+.qris-missing { display: grid; min-height: 180px; place-content: center; gap: 10px; margin: 20px 0; padding: 20px; border: 1px dashed #d7b9ad; border-radius: 10px; background: #fcf4f0; color: #805c51; font-size: 13px; line-height: 1.6; }
+.qris-missing code { color: #49332f; }
+.qris-dialog .checkout-submit { width: 100%; margin-top: 12px; cursor: pointer; }
+.checkout-form .checkout-voucher { display: flex; grid-template-columns: none; align-items: center; gap: 9px; padding: 11px 13px; border-radius: 8px; background: #fcf4f0; color: #806a63; }
+.checkout-form .checkout-voucher input[type="checkbox"] { width: 17px; min-height: 17px; margin: 0; accent-color: #d98e89; }
+.checkout-form .checkout-voucher input[type="hidden"] { display: none; }
+
 @media (max-width: 760px) {
   .checkout-content {
     width: min(560px, 90%);

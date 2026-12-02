@@ -26,6 +26,7 @@
   background: #fffdfb;
   border-bottom: 1px solid #eee3dd;
 }
+.chatbot-brand img { display: block; width: 145px; height: auto; }
 
 .small-avatar,
 .message-avatar {

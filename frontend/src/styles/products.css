@@ -65,6 +65,10 @@
   font-size: 12px;
   font-weight: 600;
 }
+.products-nav-actions { display: flex; align-items: center; gap: 8px; }
+.products-nav-actions .navbar-tools { gap: 6px; }
+@media (max-width: 900px) { .products-navbar { padding-inline: 3%; } .products-nav-links { gap: 14px; } }
+@media (max-width: 680px) { .products-nav-links { display: none; } .products-logo { width: 120px; } }
 
 .cart-link b {
   min-width: 21px;

@@ -9,7 +9,8 @@ function Login() {
 
   const handleLogin = (e) => {
     e.preventDefault();
-
+    const email = new FormData(e.currentTarget).get("email");
+    localStorage.setItem("rijemaUser", JSON.stringify({ email, name: String(email).split("@")[0] }));
     navigate("/dashboard");
   };
 
@@ -47,7 +48,7 @@ function Login() {
           <form onSubmit={handleLogin}>
             <div className="form-group">
               <label>Email Address</label>
-              <input type="email" placeholder="Enter your email" required />
+              <input type="email" name="email" placeholder="Enter your email" required />
             </div>
 
             <div className="form-group">

@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
+import NavbarTools from "../components/NavbarTools";
 import {
   Send,
   RefreshCw,
-  ArrowLeft,
   AlertCircle,
   Loader2,
   Wifi,
@@ -243,10 +243,8 @@ function Chatbot() {
     <div className="chatbot-page">
       {/* HEADER */}
       <header className="chatbot-header">
-        <Link to="/dashboard" className="back-home">
-          <ArrowLeft size={16} />
-          Kembali ke Beranda
-        </Link>
+        <Link to="/dashboard" className="chatbot-brand"><img src="/rijema-logo-light.png" alt="Rijema Dira" /></Link>
+        <NavbarTools />
       </header>
 
       <main className="chatbot-layout">

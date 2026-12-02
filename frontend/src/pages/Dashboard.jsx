@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Microscope,
 } from "lucide-react";
+import NavbarTools from "../components/NavbarTools";
 
 function Dashboard() {
   const skinProblems = [
@@ -171,9 +172,7 @@ function Dashboard() {
           <Link to="/produk">Produk</Link>
         </nav>
 
-        <Link to="/chatbot" className="navbar-consult">
-          Konsultasi Kulit <ArrowRight size={16} />
-        </Link>
+        <NavbarTools />
       </header>
 
       <main>

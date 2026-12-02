@@ -7,6 +7,7 @@ import Products from "./pages/Products";
 import Chatbot from "./pages/Chatbot";
 import Checkout from "./pages/Checkout";
 import PaymentComplete from "./pages/PaymentComplete";
+import Profile from "./pages/Profile";
 
 import { CartProvider } from "./context/CartContext";
 
@@ -23,6 +24,7 @@ function App() {
         <Route path="/produk" element={<Products />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/pembayaran-selesai" element={<PaymentComplete />} />
+        <Route path="/profil" element={<Profile />} />
       </Routes>
     </CartProvider>
   );

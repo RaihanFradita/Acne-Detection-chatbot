@@ -1,0 +1,51 @@
+.profile-page { min-height: 100vh; background: #fdfaf7; color: #493b39; }
+.profile-navbar { min-height: 76px; padding: 12px 5%; display: flex; align-items: center; justify-content: space-between; gap: 20px; background: #fffdfb; border-bottom: 1px solid #f0e5df; }
+.profile-navbar .products-brand { flex: 0 0 auto; }
+.profile-navbar .products-brand { color: #493b39; font-size: 20px; font-weight: 700; }
+.profile-navbar .products-logo { display: block; width: 158px; height: auto; }
+.profile-navbar .products-nav-links { display: flex; gap: 25px; }
+.profile-navbar .products-nav-links a { color: #756460; font-size: 12px; }
+.profile-content { width: min(1000px, 90%); margin: 34px auto 70px; }
+.profile-back { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 22px; color: #9d7770; font-size: 13px; }
+.profile-welcome { display: flex; justify-content: space-between; align-items: center; gap: 25px; padding: 30px; border-radius: 18px; background: linear-gradient(120deg, #fff 55%, #fcf0ec); border: 1px solid #eee2dc; }
+.profile-eyebrow { color: #c77e76; font-size: 10px; font-weight: 700; letter-spacing: 2px; }
+.profile-welcome h1 { margin: 8px 0; color: #49332f; font: 600 32px Georgia, serif; }
+.profile-welcome p, .profile-rewards p { color: #8b7771; font-size: 14px; line-height: 1.7; }
+.profile-points { min-width: 220px; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 3px 10px; padding: 18px; border: 1px solid #f0dbd4; border-radius: 14px; background: #fffaf7; color: #be7770; }
+.profile-points svg { grid-row: span 2; }
+.profile-points span { color: #8b7771; font-size: 12px; }
+.profile-points strong { color: #49332f; font-size: 24px; }
+.profile-points small { grid-column: 1 / -1; margin-top: 8px; color: #8b7771; font-size: 11px; }
+.profile-rewards, .profile-orders { margin-top: 22px; padding: 25px 28px; border: 1px solid #eee2dc; border-radius: 16px; background: #fffdfb; }
+.profile-rewards h2, .profile-orders h2 { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; color: #49332f; font: 600 21px Georgia, serif; }
+.points-progress { height: 9px; margin: 16px 0 7px; overflow: hidden; border-radius: 9px; background: #f2e8e3; }
+.points-progress span { display: block; height: 100%; border-radius: inherit; background: #df918b; transition: width .2s; }
+.profile-rewards small { color: #968985; font-size: 12px; }
+.redeem-points { display: block; margin-top: 15px; padding: 10px 15px; border: 0; border-radius: 22px; background: #df918b; color: white; font-size: 12px; font-weight: 700; }
+.redeem-points:disabled { cursor: not-allowed; opacity: .5; }
+.profile-orders h2 { margin-bottom: 18px; }
+.profile-empty { padding: 22px; border-radius: 12px; background: #fcf4f0; color: #806a63; font-size: 13px; }
+.profile-empty a { display: inline-block; margin-top: 12px; color: #b56f68; font-weight: 700; }
+.profile-order { margin-top: 14px; padding: 20px; border: 1px solid #f0e5df; border-radius: 13px; }
+.profile-order-heading, .profile-order-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.profile-order-heading > div { display: grid; gap: 5px; color: #493b39; font-size: 13px; font-weight: 700; }
+.profile-order-heading small, .profile-order-meta { color: #968985; font-size: 11px; font-weight: 400; }
+.profile-order-heading > strong { color: #bd726b; font-size: 14px; }
+.profile-order-meta { margin-top: 13px; padding-bottom: 16px; border-bottom: 1px solid #f0e5df; }
+.order-progress { display: grid; grid-template-columns: repeat(4, 1fr); margin: 18px 0; }
+.order-stage { position: relative; display: grid; justify-items: center; gap: 7px; color: #b1a5a0; font-size: 10px; text-align: center; }
+.order-stage:not(:last-child)::after { position: absolute; z-index: 0; top: 6px; left: calc(50% + 8px); width: calc(100% - 16px); height: 2px; content: ""; background: #eee2dc; }
+.order-stage i { position: relative; z-index: 1; width: 14px; height: 14px; border: 3px solid #eee2dc; border-radius: 50%; background: white; }
+.order-stage.active { color: #ad6c65; font-weight: 700; }
+.order-stage.active i { border-color: #df918b; background: #df918b; }
+.order-stage.active::after { background: #dfb1a9; }
+.profile-order-action { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; padding: 13px; border-radius: 10px; background: #fcf4f0; }
+.profile-order-action p { flex: 1 1 100%; color: #806a63; font-size: 12px; }
+.profile-order-action button, .profile-order-action a { display: inline-flex; align-items: center; gap: 6px; padding: 9px 13px; border: 0; border-radius: 20px; background: #df918b; color: white; font-size: 11px; font-weight: 700; }
+.profile-order-action button:disabled { cursor: not-allowed; opacity: .55; }
+.profile-order-action select { min-height: 34px; padding: 5px 9px; border: 1px solid #e8dcd5; border-radius: 7px; background: white; color: #5c4944; font-size: 12px; }
+.profile-qris { width: 150px; height: 150px; padding: 6px; object-fit: contain; border: 1px solid #eee2dc; border-radius: 8px; background: white; }
+.profile-qris-missing { max-width: 240px; color: #9b685f; font-size: 11px; line-height: 1.5; }
+.profile-order-products { display: grid; gap: 6px; margin-top: 12px; color: #806a63; font-size: 12px; }
+.profile-delivered { margin-top: 12px; color: #56865e; font-size: 12px; }
+@media(max-width: 650px) { .profile-navbar { padding-inline: 4%; gap: 8px; } .profile-navbar .products-logo { width: 118px; } .profile-navbar .products-nav-links { display: none; } .profile-content { width: 92%; margin-top: 24px; } .profile-welcome { align-items: stretch; flex-direction: column; padding: 22px; } .profile-points { min-width: 0; } .profile-welcome h1 { font-size: 27px; } .profile-rewards, .profile-orders { padding: 20px 16px; } .profile-order { padding: 15px 12px; } .order-stage { font-size: 9px; } }
