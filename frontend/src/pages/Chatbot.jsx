@@ -9,51 +9,145 @@ import {
   Loader2,
   Wifi,
   WifiOff,
+  Sliders,
+  Sparkles,
+  CheckCircle2,
 } from "lucide-react";
 
 import "../styles/chatbot.css";
 
 const quickTopics = [
-  { icon: "✨", label: "Minyak Berlebih & Jerawat" },
-  { icon: "💧", label: "Kulit Berminyak tapi Dehidrasi" },
-  { icon: "🧴", label: "Pilihan Pelembap Bebas Minyak" },
-  { icon: "♙", label: "Kombinasi BHA & Niacinamide" },
-  { icon: "☀️", label: "Rekomendasi Tabir Surya Matte" },
+  { icon: "🔍", label: "Konsultasi masalah kulit saya" },
+  { icon: "🔴", label: "Kulit saya berjerawat dan kemerahan" },
+  { icon: "✨", label: "Wajah saya berminyak dan kusam" },
+  { icon: "💧", label: "Kulit saya kering dan mengelupas" },
+  { icon: "🧴", label: "Rekomendasikan produk yang ada di toko" },
+  { icon: "☀️", label: "Ada sunscreen?" },
 ];
+
+const INITIAL_QUICK_REPLIES = [
+  "Konsultasi masalah kulit saya",
+  "Kulit saya berjerawat",
+  "Kulit saya kemerahan & perih",
+  "Kulit saya berminyak",
+  "Rekomendasikan produk yang ada di toko",
+  "Apa penyebab jerawat?",
+];
+
+const SLIDER_FIELDS = [
+  {
+    key: "jerawat",
+    label: "Jerawat / Bruntusan / Komedo",
+    hintLeft: "Tidak ada",
+    hintRight: "Sangat parah",
+  },
+  {
+    key: "iritasi",
+    label: "Kemerahan / Iritasi / Perih",
+    hintLeft: "Tidak ada",
+    hintRight: "Sangat meradang",
+  },
+  {
+    key: "keminyakan",
+    label: "Minyak Berlebih di Wajah",
+    hintLeft: "Normal",
+    hintRight: "Sangat berminyak",
+  },
+  {
+    key: "kekeringan",
+    label: "Kulit Kering / Ketarik / Mengelupas",
+    hintLeft: "Lembap",
+    hintRight: "Sangat kering",
+  },
+];
+
+const SCALE_LABELS = [
+  "Tidak mengalami",
+  "Sangat ringan",
+  "Ringan",
+  "Sedang",
+  "Berat",
+  "Sangat parah",
+];
+
+const VAR_LABELS = {
+  jerawat: "Jerawat",
+  iritasi: "Kemerahan/Iritasi",
+  keminyakan: "Keminyakan",
+  kekeringan: "Kekeringan",
+  normal: "Kulit Seimbang",
+};
 
 const initialMessage = {
   id: 1,
   sender: "bot",
   text: (
     <>
-      Halo, selamat datang di ruang konsultasi <strong>Rijema Dira.</strong>
+      Halo kak! Selamat datang di ruang konsultasi{" "}
+      <strong>Rijema Dira.</strong>
       <br />
       <br />
-      Saya siap membantu Anda memahami kondisi kulit wajah, mengidentifikasi
-      apakah kulit Anda tergolong berminyak atau mengalami dehidrasi, serta
-      memberikan panduan kandungan skincare yang cocok. Silakan sampaikan
-      keluhan Anda atau pilih topik yang tersedia.
+      Kamu tidak perlu repot mengetik panjang lebar — pilih menu di bawah ini
+      atau sampaikan keluhan singkatmu. Sebelum memberi solusi, Rijema Dira akan
+      menanyakan skala keparahan keluhanmu (<strong>0/5 – 5/5</strong>) lalu
+      menganalisisnya menggunakan metode <strong>Logika Fuzzy Mamdani</strong>.
     </>
   ),
+  quickReplies: INITIAL_QUICK_REPLIES,
 };
 
-// Kirim pesan ke backend Flask -> chatbot fuzzy Mamdani + Ollama
-async function sendToBackend(message, history, conversationId) {
+function renderFormattedText(content) {
+  if (typeof content !== "string") return content;
+  const parts = content.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) =>
+    part.startsWith("**") && part.endsWith("**") ? (
+      <strong key={idx}>{part.slice(2, -2)}</strong>
+    ) : (
+      part
+    ),
+  );
+}
+
+async function sendToBackend(
+  message,
+  history,
+  conversationId,
+  sliders = null,
+) {
+  const payload = {
+    message,
+    history,
+    conversation_id: conversationId,
+    interactive: true,
+    ...(sliders ? { sliders } : {}),
+  };
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, history, conversation_id: conversationId }),
+    body: JSON.stringify(payload),
   });
 
-  const data = await res.json();
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
 
-  if (!res.ok || !data.ok) {
-    throw new Error(data.reply || "Terjadi kesalahan pada server.");
+  if (!res.ok || !data?.ok) {
+    throw new Error(
+      data?.reply ||
+        "Server backend belum merespons. Pastikan backend Flask berjalan di port 5000.",
+    );
   }
 
   return {
     reply: data.reply,
     products: Array.isArray(data.products) ? data.products : [],
+    promptSliders: data.prompt_sliders || null,
+    fuzzyDetail: data.fuzzy_detail || null,
+    quickReplies: Array.isArray(data.quick_replies) ? data.quick_replies : [],
     isFallback: Boolean(data.is_fallback),
   };
 }
@@ -67,15 +161,197 @@ const formatPrice = (price) =>
     maximumFractionDigits: 0,
   }).format(Number(price));
 
-// Cek status backend & Ollama
 async function checkHealth() {
   try {
     const res = await fetch("/api/health");
-    const data = await res.json();
-    return data;
+    return await res.json();
   } catch {
     return { backend: false, ollama: false };
   }
+}
+
+function SymptomSliderCard({ initialValues, disabled, submitted, onSubmit }) {
+  const [values, setValues] = useState(() => ({
+    jerawat: initialValues?.jerawat ?? 0,
+    iritasi: initialValues?.iritasi ?? 0,
+    keminyakan: initialValues?.keminyakan ?? 0,
+    kekeringan: initialValues?.kekeringan ?? 0,
+  }));
+
+  const handleChange = (key, nextVal) => {
+    if (disabled || submitted) return;
+    setValues((prev) => ({ ...prev, [key]: Number(nextVal) }));
+  };
+
+  return (
+    <div className={`fuzzy-slider-card${submitted ? " is-submitted" : ""}`}>
+      <div className="fuzzy-slider-header">
+        <Sliders size={15} />
+        <span>Penilaian Keparahan Gejala (Skala 0/5 – 5/5)</span>
+      </div>
+
+      <div className="fuzzy-slider-list">
+        {SLIDER_FIELDS.map((field) => {
+          const val = values[field.key];
+          const pct = (val / 5) * 100;
+          return (
+            <div className="fuzzy-slider-row" key={field.key}>
+              <div className="fuzzy-slider-top">
+                <label htmlFor={`slider-${field.key}`}>{field.label}</label>
+                <span className={`fuzzy-scale-badge level-${val}`}>
+                  {val}/5 · {SCALE_LABELS[val]}
+                </span>
+              </div>
+
+              <input
+                id={`slider-${field.key}`}
+                type="range"
+                min="0"
+                max="5"
+                step="1"
+                value={val}
+                disabled={disabled || submitted}
+                onChange={(e) => handleChange(field.key, e.target.value)}
+                style={{
+                  background: `linear-gradient(to right, #d98e89 0%, #c96f69 ${pct}%, #efe2dc ${pct}%, #efe2dc 100%)`,
+                }}
+              />
+
+              <div className="fuzzy-slider-ticks">
+                <span>0 · {field.hintLeft}</span>
+                <span>1</span>
+                <span>2</span>
+                <span>3</span>
+                <span>4</span>
+                <span>5 · {field.hintRight}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {submitted ? (
+        <div className="fuzzy-slider-done">
+          <CheckCircle2 size={15} />
+          <span>Skala keluhan sudah dikirim ke mesin Fuzzy Mamdani</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="fuzzy-submit-btn"
+          disabled={disabled}
+          onClick={() => onSubmit(values)}
+        >
+          <Sparkles size={15} />
+          Analisis Kondisi Kulit (Fuzzy Mamdani)
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FuzzyDetailPanel({ detail }) {
+  if (!detail) return null;
+  const score = Number(detail.skor_centroid || 0);
+  const severity = detail.tingkat_masalah || "ringan";
+  const sliders5 = detail.sliders_5 || {};
+  const inputs10 = detail.inputs_10 || {};
+  const fuzzifikasi = detail.fuzzifikasi || {};
+  const rules = detail.aturan_aktif || [];
+
+  return (
+    <div className="mamdani-card">
+      <div className="mamdani-summary">
+        <div>
+          <span className="mamdani-eyebrow">HASIL LOGIKA FUZZY MAMDANI</span>
+          <h4>
+            Tingkat Masalah:{" "}
+            <span className={`severity-pill ${severity}`}>
+              {severity.toUpperCase()}
+            </span>
+          </h4>
+        </div>
+        <div className="mamdani-score-box">
+          <strong>{score}</strong>
+          <span>/ 100 (Centroid)</span>
+        </div>
+      </div>
+
+      <div className="mamdani-meter">
+        <div
+          className={`mamdani-meter-fill ${severity}`}
+          style={{ width: `${Math.min(100, Math.max(4, score))}%` }}
+        />
+      </div>
+      <div className="mamdani-meter-legend">
+        <span>0 · Ringan (&lt;35)</span>
+        <span>Sedang (35–64.9)</span>
+        <span>Berat (≥65) · 100</span>
+      </div>
+
+      <details className="mamdani-details" open>
+        <summary>
+          Lihat Cara Berpikir Mesin Fuzzy Mamdani (Fuzzifikasi → Rule →
+          Defuzzifikasi)
+        </summary>
+
+        <div className="mamdani-step">
+          <strong>1. Fuzzifikasi (Derajat Keanggotaan μ)</strong>
+          <div className="mamdani-fuzz-grid">
+            {["jerawat", "iritasi", "keminyakan", "kekeringan"].map((key) => {
+              const deg = fuzzifikasi[key] || {};
+              return (
+                <div className="mamdani-fuzz-item" key={key}>
+                  <div className="mamdani-fuzz-title">
+                    <span>{VAR_LABELS[key]}</span>
+                    <code>
+                      {sliders5[key] ?? 0}/5 → {inputs10[key] ?? 0}/10
+                    </code>
+                  </div>
+                  <div className="mamdani-mu-tags">
+                    <span className={deg.rendah > 0 ? "active" : ""}>
+                      μRendah: {deg.rendah ?? 0}
+                    </span>
+                    <span className={deg.sedang > 0 ? "active" : ""}>
+                      μSedang: {deg.sedang ?? 0}
+                    </span>
+                    <span className={deg.tinggi > 0 ? "active" : ""}>
+                      μTinggi: {deg.tinggi ?? 0}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mamdani-step">
+          <strong>
+            2. Evaluasi Aturan Mamdani (Implikasi MIN & Agregasi MAX)
+          </strong>
+          <ul className="mamdani-rule-list">
+            {rules.map((r, idx) => (
+              <li key={idx}>
+                <code>α = {r.alpha}</code>
+                <span>{r.rule}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="mamdani-step">
+          <strong>3. Defuzzifikasi Centroid & Fokus</strong>
+          <p>
+            Titik pusat area agregasi menghasilkan nilai tegas{" "}
+            <strong>{score}/100</strong> (kategori{" "}
+            <strong>{severity}</strong>, gejala dominan:{" "}
+            <strong>{VAR_LABELS[detail.gejala_dominan] || detail.gejala_dominan}</strong>
+            ).
+          </p>
+        </div>
+      </details>
+    </div>
+  );
 }
 
 function Chatbot() {
@@ -94,10 +370,8 @@ function Chatbot() {
   const bottomRef = useRef(null);
   const conversationRef = useRef(conversationId);
 
-  // Cek koneksi backend saat komponen pertama kali dimuat
   useEffect(() => {
     checkHealth().then(setBackendStatus);
-    // Cek ulang setiap 30 detik
     const interval = setInterval(() => {
       checkHealth().then(setBackendStatus);
     }, 30000);
@@ -108,32 +382,8 @@ function Chatbot() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  const sendMessage = async (text) => {
-    const message = text.trim();
-
-    if (!message || isTyping) return;
-
-    const now = new Date().toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-    // Tambah pesan user ke daftar
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        sender: "user",
-        text: message,
-        time: now,
-      },
-    ]);
-
-    setInput("");
-    setIsTyping(true);
-    const sentConversationId = conversationId;
-
-    const history = messages
+  const buildHistory = (list) =>
+    list
       .filter(
         (item) =>
           !item.isError &&
@@ -154,9 +404,40 @@ function Chatbot() {
           : {}),
       }));
 
+  const sendMessage = async (text, sliders = null, sourceMsgId = null) => {
+    const message = text.trim();
+    if (!message || isTyping) return;
+
+    const now = new Date().toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const history = buildHistory(messages);
+
+    setMessages((prev) => [
+      ...prev.map((m) =>
+        sourceMsgId && m.id === sourceMsgId ? { ...m, sliderSubmitted: true } : m,
+      ),
+      {
+        id: Date.now(),
+        sender: "user",
+        text: message,
+        time: now,
+      },
+    ]);
+
+    setInput("");
+    setIsTyping(true);
+    const sentConversationId = conversationId;
+
     try {
-      // Kirim ke backend (chatbot fuzzy + Ollama)
-      const result = await sendToBackend(message, history, sentConversationId);
+      const result = await sendToBackend(
+        message,
+        history,
+        sentConversationId,
+        sliders,
+      );
       if (conversationRef.current !== sentConversationId) return;
 
       setMessages((prev) => [
@@ -166,6 +447,9 @@ function Chatbot() {
           sender: "bot",
           text: result.reply,
           products: result.products,
+          promptSliders: result.promptSliders,
+          fuzzyDetail: result.fuzzyDetail,
+          quickReplies: result.quickReplies,
           isFallback: result.isFallback,
           time: new Date().toLocaleTimeString("id-ID", {
             hour: "2-digit",
@@ -175,7 +459,6 @@ function Chatbot() {
       ]);
     } catch (error) {
       if (conversationRef.current !== sentConversationId) return;
-      // Tampilkan pesan error sebagai pesan bot
       setMessages((prev) => [
         ...prev,
         {
@@ -196,6 +479,16 @@ function Chatbot() {
     }
   };
 
+  const handleSliderSubmit = (msgId, sliderValues) => {
+    const summary = [
+      `Kemerahan ${sliderValues.iritasi}/5`,
+      `Jerawat ${sliderValues.jerawat}/5`,
+      `Minyak Berlebih ${sliderValues.keminyakan}/5`,
+      `Kulit Kering ${sliderValues.kekeringan}/5`,
+    ].join(", ");
+    sendMessage(summary, sliderValues, msgId);
+  };
+
   const newConversation = () => {
     const nextConversationId = newConversationId();
     conversationRef.current = nextConversationId;
@@ -205,7 +498,6 @@ function Chatbot() {
     setIsTyping(false);
   };
 
-  // Render status koneksi
   const renderStatus = () => {
     if (backendStatus.backend === null) return null;
 
@@ -225,7 +517,8 @@ function Chatbot() {
         <div className="connection-status warning">
           <AlertCircle size={14} />
           <span>
-            Ollama belum aktif — jalankan <code>ollama serve</code>
+            Fuzzy Mamdani & Katalog aktif — jalankan <code>ollama serve</code>{" "}
+            jika ingin tanya jawab artikel bebas
           </span>
         </div>
       );
@@ -234,21 +527,21 @@ function Chatbot() {
     return (
       <div className="connection-status online">
         <Wifi size={14} />
-        <span>Terhubung — Siap konsultasi</span>
+        <span>Terhubung — Mesin Fuzzy Mamdani & AI siap konsultasi</span>
       </div>
     );
   };
 
   return (
     <div className="chatbot-page">
-      {/* HEADER */}
       <header className="chatbot-header">
-        <Link to="/dashboard" className="chatbot-brand"><img src="/rijema-logo-light.png" alt="Rijema Dira" /></Link>
+        <Link to="/dashboard" className="chatbot-brand">
+          <img src="/rijema-logo-light.png" alt="Rijema Dira" />
+        </Link>
         <NavbarTools />
       </header>
 
       <main className="chatbot-layout">
-        {/* LEFT SIDEBAR */}
         <aside className="chatbot-sidebar">
           <div className="assistant-profile">
             <img
@@ -258,7 +551,7 @@ function Chatbot() {
             />
 
             <h2>Asisten Konsultasi</h2>
-            <p>Panduan Perawatan Kulit Personal</p>
+            <p>Sistem Pakar Fuzzy Mamdani</p>
 
             <span className="online-status">
               <span></span>
@@ -283,9 +576,7 @@ function Chatbot() {
           </div>
         </aside>
 
-        {/* CHAT AREA */}
         <section className="chat-window">
-          {/* CHAT HEADER */}
           <div className="chat-window-header">
             <div className="chat-header-info">
               <div className="small-avatar">RD</div>
@@ -293,7 +584,7 @@ function Chatbot() {
               <div>
                 <h2>Rijema Dira Assistant</h2>
                 <p>
-                  <span></span> Sedang online & siap membantu
+                  <span></span> Konsultasi Kulit Berbasis Fuzzy Mamdani
                 </p>
               </div>
             </div>
@@ -304,84 +595,122 @@ function Chatbot() {
             </button>
           </div>
 
-          {/* CONNECTION STATUS BAR */}
           {renderStatus()}
 
-          {/* MESSAGES */}
           <div className="chat-messages">
-            {messages.map((message) => (
-              <div
-                className={`message-row ${message.sender}${message.isError ? " error" : ""}`}
-                key={message.id}
-              >
-                {message.sender === "bot" && (
-                  <div
-                    className={`message-avatar${message.isError ? " error-avatar" : ""}`}
-                  >
-                    {message.isError ? "!" : "RD"}
-                  </div>
-                )}
+            {messages.map((message, index) => {
+              const isLatestBot =
+                message.sender === "bot" && index === messages.length - 1;
+              return (
+                <div
+                  className={`message-row ${message.sender}${message.isError ? " error" : ""}`}
+                  key={message.id}
+                >
+                  {message.sender === "bot" && (
+                    <div
+                      className={`message-avatar${message.isError ? " error-avatar" : ""}`}
+                    >
+                      {message.isError ? "!" : "RD"}
+                    </div>
+                  )}
 
-                <div className="message-content">
-                  <div
-                    className={`message-bubble${message.isError ? " error-bubble" : ""}`}
-                  >
-                    {message.title && <h3>{message.title}</h3>}
+                  <div className="message-content">
+                    <div
+                      className={`message-bubble${message.isError ? " error-bubble" : ""}`}
+                    >
+                      {message.title && <h3>{message.title}</h3>}
 
-                    <div style={{ whiteSpace: "pre-wrap" }}>{message.text}</div>
-                    {message.products?.length > 0 && (
-                      <div className="chat-product-cards">
-                        {message.products.map((product) => (
-                          <article
-                            className="chat-product-card"
-                            key={product.id}
-                          >
-                            <img
-                              src={product.image}
-                              alt={product.name}
-                              loading="lazy"
-                            />
-                            <div className="chat-product-card-body">
-                              <span>{product.category}</span>
-                              <h4>{product.name}</h4>
-                              <strong>{formatPrice(product.price)}</strong>
-                              <p>{product.description}</p>
-                              {product.skin && (
-                                <small>
-                                  Metadata kulit toko: {product.skin}
-                                </small>
-                              )}
-                              <div className="chat-product-card-actions">
-                                <Link
-                                  to={`/produk?product=${encodeURIComponent(product.id)}`}
-                                >
-                                  Lihat detail
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => addToCart(product)}
-                                >
-                                  Tambah ke keranjang
-                                </button>
-                              </div>
-                            </div>
-                          </article>
-                        ))}
+                      <div style={{ whiteSpace: "pre-wrap" }}>
+                        {renderFormattedText(message.text)}
                       </div>
-                    )}
-                  </div>
 
-                  <span className="message-time">{message.time}</span>
+                      {message.promptSliders && (
+                        <SymptomSliderCard
+                          initialValues={message.promptSliders}
+                          disabled={isTyping}
+                          submitted={Boolean(message.sliderSubmitted)}
+                          onSubmit={(vals) =>
+                            handleSliderSubmit(message.id, vals)
+                          }
+                        />
+                      )}
+
+                      {message.fuzzyDetail && (
+                        <FuzzyDetailPanel detail={message.fuzzyDetail} />
+                      )}
+
+                      {message.products?.length > 0 && (
+                        <div className="chat-product-cards">
+                          {message.products.map((product) => (
+                            <article
+                              className="chat-product-card"
+                              key={product.id}
+                            >
+                              <img
+                                src={product.image}
+                                alt={product.name}
+                                loading="lazy"
+                              />
+                              <div className="chat-product-card-body">
+                                <span>{product.category}</span>
+                                <h4>{product.name}</h4>
+                                <strong>{formatPrice(product.price)}</strong>
+                                <p>{product.description}</p>
+                                {product.skin && (
+                                  <small>
+                                    Metadata kulit toko: {product.skin}
+                                  </small>
+                                )}
+                                <div className="chat-product-card-actions">
+                                  <Link
+                                    to={`/produk?product=${encodeURIComponent(product.id)}`}
+                                  >
+                                    Lihat detail
+                                  </Link>
+                                  <button
+                                    type="button"
+                                    onClick={() => addToCart(product)}
+                                  >
+                                    Tambah ke keranjang
+                                  </button>
+                                </div>
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {message.sender === "bot" &&
+                      message.quickReplies?.length > 0 &&
+                      isLatestBot && (
+                        <div className="chat-quick-chips">
+                          {message.quickReplies.map((chip, chipIdx) => (
+                            <button
+                              key={chipIdx}
+                              type="button"
+                              className="chat-quick-chip"
+                              disabled={isTyping}
+                              onClick={() => sendMessage(chip)}
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                    <span className="message-time">{message.time}</span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {isTyping && (
               <div className="message-row bot">
                 <div className="message-avatar">RD</div>
                 <div className="message-bubble typing-indicator">
                   <Loader2 size={14} className="spin-icon" />
-                  Rijema Dira sedang menganalisis...
+                  Rijema Dira sedang memproses...
                 </div>
               </div>
             )}
@@ -389,7 +718,6 @@ function Chatbot() {
             <div ref={bottomRef} />
           </div>
 
-          {/* INPUT */}
           <div className="chat-input-area">
             <form
               className="chat-input-form"
@@ -402,7 +730,7 @@ function Chatbot() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Tuliskan pertanyaan seputar kondisi kulit Anda..."
+                placeholder="Pilih menu di atas atau ketik keluhan singkatmu..."
                 disabled={isTyping}
               />
 
@@ -416,9 +744,9 @@ function Chatbot() {
             </form>
 
             <p className="chat-tips">
-              💡 Chatbot ini menggunakan Fuzzy Mamdani + AI untuk menganalisis
-              keluhan kulit Anda. Ceritakan kondisi kulit dengan bahasa
-              sehari-hari, misalnya "muka gw berminyak banget, jerawatan parah".
+              💡 Klik <strong>Konsultasi masalah kulit saya</strong> untuk
+              menggeser skala keparahan 0/5–5/5 dan melihat hasil perhitungan{" "}
+              <strong>Fuzzy Mamdani</strong> secara langsung.
             </p>
           </div>
         </section>

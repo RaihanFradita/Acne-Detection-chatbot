@@ -230,7 +230,14 @@ def classify_intent(text, has_product_context=False):
 
         has_symptom = _has_phrase(normalized, SYMPTOM_CUES)
         has_personal_acne = has_personal and _has_phrase(normalized, ACNE_TERMS)
-        if has_symptom or has_personal_acne or _has_phrase(normalized, ("analisis kondisi", "analisis kulit", "nilai kondisi")):
+        if has_symptom or has_personal_acne or _has_phrase(
+            normalized,
+            (
+                "analisis kondisi", "analisis kulit", "nilai kondisi",
+                "cek kondisi", "cek kulit", "konsultasi kulit",
+                "masalah kulit", "keluhan kulit", "cek ulang",
+            ),
+        ):
             return "skin_analysis"
 
         if is_info_question:

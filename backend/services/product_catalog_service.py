@@ -108,5 +108,39 @@ class ProductCatalogService:
             matches.append(product)
         return matches[:max(0, limit)]
 
+    def recommend_by_fuzzy(self, fuzzifikasi, severity, limit=3):
+        """Rank store products using Mamdani membership degrees and safety constraints."""
+        w_acne = fuzzifikasi["jerawat"]["sedang"] * 0.6 + fuzzifikasi["jerawat"]["tinggi"]
+        w_irrit = fuzzifikasi["iritasi"]["sedang"] * 0.7 + fuzzifikasi["iritasi"]["tinggi"]
+        w_oily = fuzzifikasi["keminyakan"]["sedang"] * 0.6 + fuzzifikasi["keminyakan"]["tinggi"]
+        w_dry = fuzzifikasi["kekeringan"]["sedang"] * 0.6 + fuzzifikasi["kekeringan"]["tinggi"]
+        all_low = max(w_acne, w_irrit, w_oily, w_dry) == 0
+
+        scored = []
+        for product in self.list_products():
+            ings = " ".join(product.ingredients).lower()
+            if (w_irrit > 0 or severity == "berat") and any(
+                harsh in ings for harsh in ("glycolic", "lactic", "mandelic", "vitamin c")
+            ):
+                continue
+            score = 0.0
+            if any(k in ings for k in ("centella", "allantoin", "panthenol", "bisabolol", "ectoin")):
+                score += w_irrit * 2.2 + w_dry * 0.6
+            if any(k in ings for k in ("ceramide", "probiotics", "glycerin")):
+                score += w_dry * 2.0 + w_irrit * 1.4
+            if any(k in ings for k in ("salicylic", "zinc", "lactobionic")):
+                score += w_acne * 2.0 + w_oily * 1.4
+            if "niacinamide" in ings:
+                score += w_acne * 1.2 + w_oily * 1.5
+            if all_low and product.category in {"Cleanser", "Moisturizer", "Sunscreen"}:
+                score += 1.0
+            elif product.category == "Sunscreen":
+                score += 0.35
+            if score > 0:
+                scored.append((score, product))
+
+        scored.sort(key=lambda item: (round(item[0], 3), item[1].rating), reverse=True)
+        return [product for _, product in scored[:limit]]
+
 
 product_catalog = ProductCatalogService()

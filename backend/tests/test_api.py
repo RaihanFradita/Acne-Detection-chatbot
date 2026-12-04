@@ -109,6 +109,31 @@ class ApiTests(unittest.TestCase):
         response = self.client.get("/api/health")
         self.assertEqual(response.get_json(), {"backend": True, "ollama": False})
 
+    @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
+    def test_interactive_skin_query_prompts_sliders_then_computes_mamdani(self):
+        step1 = self.client.post(
+            "/api/chat",
+            json={"message": "Kulit saya berjerawat parah", "interactive": True},
+        ).get_json()
+        self.assertEqual(step1["ok"], True)
+        self.assertIn("prompt_sliders", step1)
+        self.assertGreaterEqual(step1["prompt_sliders"]["jerawat"], 2)
+
+        step2 = self.client.post(
+            "/api/chat",
+            json={
+                "message": "Kemerahan 1/5, Jerawat 4/5, Minyak Berlebih 0/5, Kulit Kering 0/5",
+                "interactive": True,
+                "sliders": {"iritasi": 1, "jerawat": 4, "keminyakan": 0, "kekeringan": 0},
+            },
+        ).get_json()
+        self.assertEqual(step2["ok"], True)
+        self.assertIn("fuzzy_detail", step2)
+        self.assertEqual(step2["fuzzy_detail"]["inputs_10"]["jerawat"], 8.0)
+        self.assertEqual(step2["fuzzy_detail"]["inputs_10"]["iritasi"], 2.0)
+        self.assertTrue(len(step2["fuzzy_detail"]["aturan_aktif"]) >= 1)
+        self.assertTrue(len(step2["products"]) >= 1)
+
 
 if __name__ == "__main__":
     unittest.main()

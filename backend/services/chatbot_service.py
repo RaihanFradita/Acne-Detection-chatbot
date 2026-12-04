@@ -31,8 +31,84 @@ SYMPTOM_LABELS = {
 }
 
 
-def process(text, request_id=None, history=None, conversation_id=None, trace=None):
+def _run_slider_mamdani(sliders, text="", trace=None):
+    """Execute full Fuzzy Mamdani pipeline from 0-5 user slider inputs."""
+    sliders_5 = {
+        key: round(float(sliders[key]), 1)
+        for key in ("jerawat", "iritasi", "keminyakan", "kekeringan")
+    }
+    values_10 = {key: round(val * 2.0, 1) for key, val in sliders_5.items()}
+    mamdani = inference.explain_mamdani(
+        values_10["keminyakan"],
+        values_10["jerawat"],
+        values_10["iritasi"],
+        values_10["kekeringan"],
+    )
+    mamdani["sliders_5"] = sliders_5
+
+    dominant = mamdani["gejala_dominan"]
+    severity = mamdani["tingkat_masalah"]
+    score = mamdani["skor_centroid"]
+    normalized = normalizer.normalisasi(text)
+    stop_new_product = any(cue in normalized for cue in NEW_PRODUCT_CUES) and values_10["iritasi"] >= 3
+
+    if trace:
+        trace.detected_intent = "skin_analysis"
+        trace.scope_result = "dalam"
+        trace.symptoms = values_10
+        trace.fuzzy_result = {
+            "sliders_5": sliders_5,
+            "explicit_inputs": values_10,
+            "missing_inputs": [],
+            "skor": score,
+            "tingkat_masalah": severity,
+            "gejala_dominan": dominant,
+        }
+
+    steps = list(inference.SOLUSI[dominant]["langkah"])
+    if stop_new_product:
+        steps = ["Hentikan sementara produk baru yang digunakan sebelum iritasi muncul."] + steps
+    steps_text = "\n".join(f"{idx}. {step}" for idx, step in enumerate(steps[:5], 1))
+
+    active_summary = ", ".join(
+        f"{SYMPTOM_LABELS[k]} ({int(v) if v.is_integer() else v}/5)"
+        for k, v in sliders_5.items()
+        if v > 0
+    ) or "tidak ada gejala menonjol (semua 0/5)"
+
+    products = product_catalog_service.product_catalog.recommend_by_fuzzy(
+        mamdani["fuzzifikasi"], severity
+    )
+    if trace and products:
+        trace.retrieved_products = [f"{p.id}:{p.name}" for p in products]
+
+    reply = (
+        f"Berdasarkan perhitungan **Fuzzy Mamdani** dari skala keluhanmu ({active_summary}), "
+        f"kondisi kulitmu berada pada kategori **{severity.upper()}** dengan skor Centroid **{score}/100**.\n\n"
+        f"• Fokus utama: {inference.KNOWLEDGE['REKOMENDASI'][dominant]}\n"
+        f"• Kemungkinan pemicu: {inference.SOLUSI[dominant]['penyebab_umum']}.\n\n"
+        f"Langkah perawatan yang disarankan:\n{steps_text}\n\n"
+        f"Kapan ke dokter: {inference.KAPAN_KE_DOKTER[severity]}\n"
+        f"Catatan: Ini adalah estimasi komputasi Fuzzy Mamdani (bukan diagnosis medis). "
+        f"Di bawah ini juga tersedia produk katalog Rijema Dira yang disaring berdasarkan derajat keanggotaan fuzzy kulitmu."
+    )
+    return ProductChatResult(
+        reply=reply,
+        products=products,
+        fuzzy_detail=mamdani,
+        quick_replies=[
+            "Cek ulang kondisi kulit",
+            "Bandingkan produk tersebut",
+            "Berikan sumber terkait jerawat",
+        ],
+    )
+
+
+def process(text, request_id=None, history=None, conversation_id=None, trace=None, sliders=None, interactive=False):
     history = history or []
+    if sliders is not None:
+        return _run_slider_mamdani(sliders, text=text, trace=trace)
+
     previous_products = _previous_products(history)
     context = scope_filter.resolve_context(text, history)
     intent = scope_filter.classify_contextual_intent(
@@ -79,6 +155,20 @@ def process(text, request_id=None, history=None, conversation_id=None, trace=Non
     symptoms = symptom_extraction.extract(text)
     if trace:
         trace.symptoms = symptoms
+    if interactive:
+        suggested = {
+            key: min(5, max(0, int(round((symptoms.get(key) or 0) / 2))))
+            for key in ("jerawat", "iritasi", "keminyakan", "kekeringan")
+        }
+        return ProductChatResult(
+            reply=(
+                "Siap kak! Supaya analisis logika Fuzzy Mamdani Rijema Dira akurat tanpa kamu perlu ngetik panjang, "
+                "geser dulu yuk seberapa parah tiap keluhan kulit yang kamu alami saat ini "
+                "(0/5 = tidak mengalami, 5/5 = sangat parah):"
+            ),
+            products=[],
+            prompt_sliders=suggested,
+        )
     explicit_symptoms = {key: value for key, value in symptoms.items() if value is not None}
     if not explicit_symptoms:
         if trace:
