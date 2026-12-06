@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCart } from "../context/CartContext";
 import CartDrawer from "../components/CartDrawer";
 import NavbarTools from "../components/NavbarTools";
@@ -16,7 +16,36 @@ import {
 } from "lucide-react";
 
 import "../styles/products.css";
-import products from "../../../shared/products.json";
+
+import localProducts from "../../../shared/products.json";
+
+const formatList = (value) => Array.isArray(value) ? value.filter(Boolean).join(", ") : (value || "");
+const normalizeName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const localImageFor = (name) => {
+  const normalized = normalizeName(name);
+  if (!normalized) return "/product-placeholder.svg";
+  const match = localProducts.find((product) => {
+    const localName = normalizeName(product.name);
+    return localName === normalized || localName.includes(normalized) || normalized.includes(localName);
+  });
+  return match?.image || "/product-placeholder.svg";
+};
+const imageSource = (value, name) => {
+  if (!value) return localImageFor(name);
+  if (/^(https?:|data:|blob:)/i.test(value)) return value;
+  return `/${value.replace(/^[./\\]+/, "").replace(/\\/g, "/")}`;
+};
+const handleProductImageError = (event, product) => {
+  const image = event.currentTarget;
+  if (image.dataset.placeholderAttempted) return;
+  if (!image.dataset.fallbackAttempted) {
+    image.dataset.fallbackAttempted = "true";
+    image.src = localImageFor(product.name);
+  } else {
+    image.dataset.placeholderAttempted = "true";
+    image.src = "/product-placeholder.svg";
+  }
+};
 
 const formatPrice = (price) => "Rp" + price.toLocaleString("id-ID");
 
@@ -31,9 +60,29 @@ function Products() {
   const [selectedProductState, setSelectedProductState] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [notification, setNotification] = useState("");
-  const productFromUrl = products.find(
-    (product) => product.id === Number(productParam),
-  );
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    fetch("/api/products")
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.message || "Produk gagal dimuat.");
+        setProducts((payload.products || []).map((item) => ({
+          ...item,
+          name: item.nama_produk,
+          category: item.kategori,
+          price: Number(item.harga || 0),
+          image: imageSource(item.gambar_url, item.nama_produk),
+          ingredients: Array.isArray(item.kandungan) ? item.kandungan : (item.kandungan ? String(item.kandungan).split(",").map((value) => value.trim()) : []),
+          skin: formatList(item.target_keluhan),
+          rating: Number(item.average_rating || 0),
+        })));
+      })
+      .catch((error) => setLoadError(error.message || "Produk gagal dimuat."))
+      .finally(() => setLoading(false));
+  }, []);
+  const productFromUrl = products.find((product) => product.id === productParam);
   const selectedProduct = productFromUrl || selectedProductState;
 
   const closeProductDetails = () => {
@@ -140,6 +189,9 @@ function Products() {
             ))}
           </div>
 
+          {loading && <p className="empty-products" role="status">Memuat produk...</p>}
+          {loadError && <p className="empty-products" role="alert">{loadError}</p>}
+          {!loading && !loadError && products.length === 0 && <p className="empty-products">Belum ada produk tersedia.</p>}
           <div className="products-grid">
             {filteredProducts.map((product) => (
               <article className="product-card" key={product.id}>
@@ -148,7 +200,7 @@ function Products() {
                   onClick={() => openDetail(product)}
                   aria-label={`Lihat ${product.name}`}
                 >
-                  <img src={product.image} alt={product.name} />
+                  <img src={product.image} alt={product.name} onError={(event) => handleProductImageError(event, product)} />
                   <span className="product-category">{product.category}</span>
                 </button>
 
@@ -167,7 +219,7 @@ function Products() {
                   <div className="product-card-bottom">
                     <strong>{formatPrice(product.price)}</strong>
 
-                    <button onClick={() => openDetail(product)}>
+                  <button disabled={product.stok !== null && product.stok <= 0} onClick={() => openDetail(product)}>
                       Lihat Detail
                     </button>
                   </div>
@@ -213,7 +265,7 @@ function Products() {
             </button>
 
             <div className="modal-image">
-              <img src={selectedProduct.image} alt={selectedProduct.name} />
+              <img src={selectedProduct.image} alt={selectedProduct.name} onError={(event) => handleProductImageError(event, selectedProduct)} />
             </div>
 
             <div className="modal-details">
@@ -250,6 +302,8 @@ function Products() {
                 <p>{selectedProduct.skin}</p>
               </div>
 
+              <p className="product-stock">Stok tersedia: {selectedProduct.stok ?? "Tersedia"}</p>
+
               <div className="modal-quantity">
                 <span>Jumlah</span>
 
@@ -272,7 +326,7 @@ function Products() {
                 </div>
               </div>
 
-              <button className="add-cart-button" onClick={handleAddToCart}>
+              <button className="add-cart-button" disabled={selectedProduct.stok !== null && quantity > selectedProduct.stok} onClick={handleAddToCart}>
                 <ShoppingCart size={18} />
                 Masukkan ke Keranjang
               </button>
