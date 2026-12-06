@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
 import NavbarTools from "../components/NavbarTools";
 import {
   Send,
@@ -109,19 +110,21 @@ function renderFormattedText(content) {
 }
 
 async function sendToBackend(
+  authFetch,
   message,
-  history,
   conversationId,
-  sliders = null,
+  options = {},
 ) {
   const payload = {
     message,
-    history,
     conversation_id: conversationId,
+    client_request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
     interactive: true,
-    ...(sliders ? { sliders } : {}),
+    ...(options.action ? { action: options.action } : {}),
+    ...(options.symptom_updates ? { symptom_updates: options.symptom_updates } : {}),
+    ...(options.severities ? { severities: options.severities } : {}),
   };
-  const res = await fetch("/api/chat", {
+  const res = await authFetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -149,11 +152,12 @@ async function sendToBackend(
     fuzzyDetail: data.fuzzy_detail || null,
     quickReplies: Array.isArray(data.quick_replies) ? data.quick_replies : [],
     isFallback: Boolean(data.is_fallback),
+    conversation: data.conversation || null,
+    savedMessage: data.message || null,
+    assessment: data.assessment || null,
   };
 }
 
-const newConversationId = () =>
-  globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 const formatPrice = (price) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -161,9 +165,9 @@ const formatPrice = (price) =>
     maximumFractionDigits: 0,
   }).format(Number(price));
 
-async function checkHealth() {
+async function checkHealth(authFetch) {
   try {
-    const res = await fetch("/api/health");
+    const res = await authFetch("/api/health");
     return await res.json();
   } catch {
     return { backend: false, ollama: false };
@@ -356,64 +360,86 @@ function FuzzyDetailPanel({ detail }) {
 
 function Chatbot() {
   const { addToCart } = useCart();
-  const [conversationId, setConversationId] = useState(newConversationId);
+  const { authFetch } = useAuth();
+  const [conversationId, setConversationId] = useState(null);
+  const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([
     { ...initialMessage, time: "Hari ini" },
   ]);
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(true);
   const [backendStatus, setBackendStatus] = useState({
     backend: null,
     ollama: null,
   });
   const bottomRef = useRef(null);
   const conversationRef = useRef(conversationId);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
-    checkHealth().then(setBackendStatus);
+    let active = true;
+    checkHealth(authFetch).then((status) => { if (active) setBackendStatus(status); });
     const interval = setInterval(() => {
-      checkHealth().then(setBackendStatus);
+      checkHealth(authFetch).then((status) => { if (active) setBackendStatus(status); });
     }, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const restore = async () => {
+      try {
+        const listResponse = await authFetch("/api/conversations");
+        const listData = await listResponse.json();
+        if (!listResponse.ok) throw new Error(listData?.message || "Percakapan gagal dimuat.");
+        let activeConversation = listData.conversations?.[0];
+        if (!activeConversation) {
+          const createResponse = await authFetch("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+          const created = await createResponse.json();
+          if (!createResponse.ok) throw new Error(created?.message || "Percakapan gagal dibuat.");
+          activeConversation = created.conversation;
+        }
+        const detailResponse = await authFetch(`/api/conversations/${activeConversation.id}`);
+        const detail = await detailResponse.json();
+        if (!detailResponse.ok) throw new Error(detail?.message || "Riwayat percakapan gagal dimuat.");
+        if (!active) return;
+        conversationRef.current = activeConversation.id;
+        setConversationId(activeConversation.id);
+        setConversation(detail.conversation);
+        const restored = (detail.messages || []).map((item) => {
+          const metadata = item.metadata || {};
+          return {
+            id: item.id,
+            sender: item.sender === "assistant" ? "bot" : "user",
+            text: item.content,
+            products: metadata.products || [],
+            promptSliders: metadata.prompt_sliders || null,
+            fuzzyDetail: metadata.fuzzy_detail || null,
+            quickReplies: metadata.quick_replies || [],
+            time: item.created_at ? new Date(item.created_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "",
+          };
+        });
+        setMessages(restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }]);
+      } catch (error) {
+        if (active) setMessages([{ id: Date.now(), sender: "bot", isError: true, text: error.message || "Riwayat percakapan gagal dimuat." }]);
+      } finally {
+        if (active) setIsRestoring(false);
+      }
+    };
+    restore();
+    return () => { active = false; clearInterval(interval); };
+  }, [authFetch]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  const buildHistory = (list) =>
-    list
-      .filter(
-        (item) =>
-          !item.isError &&
-          !item.isFallback &&
-          ["user", "bot"].includes(item.sender) &&
-          typeof item.text === "string",
-      )
-      .slice(-6)
-      .map((item) => ({
-        role: item.sender === "user" ? "user" : "assistant",
-        content: item.text.slice(0, 1000),
-        ...(item.sender === "bot" && item.products?.length
-          ? {
-              product_ids: item.products
-                .map((product) => Number(product.id))
-                .filter(Number.isInteger),
-            }
-          : {}),
-      }));
-
-  const sendMessage = async (text, sliders = null, sourceMsgId = null) => {
+  const sendMessage = async (text, sourceMsgId = null, options = {}) => {
     const message = text.trim();
-    if (!message || isTyping) return;
+    if (!message || isTyping || isRestoring || sendingRef.current || !conversationId) return;
+    sendingRef.current = true;
 
     const now = new Date().toLocaleTimeString("id-ID", {
       hour: "2-digit",
       minute: "2-digit",
     });
-
-    const history = buildHistory(messages);
 
     setMessages((prev) => [
       ...prev.map((m) =>
@@ -433,12 +459,13 @@ function Chatbot() {
 
     try {
       const result = await sendToBackend(
+        authFetch,
         message,
-        history,
         sentConversationId,
-        sliders,
+        options,
       );
       if (conversationRef.current !== sentConversationId) return;
+      setConversation(result.conversation);
 
       setMessages((prev) => [
         ...prev,
@@ -475,6 +502,7 @@ function Chatbot() {
         },
       ]);
     } finally {
+      sendingRef.current = false;
       if (conversationRef.current === sentConversationId) setIsTyping(false);
     }
   };
@@ -486,16 +514,32 @@ function Chatbot() {
       `Minyak Berlebih ${sliderValues.keminyakan}/5`,
       `Kulit Kering ${sliderValues.kekeringan}/5`,
     ].join(", ");
-    sendMessage(summary, sliderValues, msgId);
+    const severities = {
+      acne: sliderValues.jerawat,
+      redness: sliderValues.iritasi,
+      oiliness: sliderValues.keminyakan,
+      dryness: sliderValues.kekeringan,
+    };
+    sendMessage(summary, msgId, { action: "submit_severity", severities });
   };
 
-  const newConversation = () => {
-    const nextConversationId = newConversationId();
-    conversationRef.current = nextConversationId;
-    setConversationId(nextConversationId);
-    setMessages([{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
-    setInput("");
-    setIsTyping(false);
+  const newConversation = async () => {
+    if (isTyping || isRestoring) return;
+    setIsTyping(true);
+    try {
+      const response = await authFetch("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.message || "Percakapan baru gagal dibuat.");
+      conversationRef.current = data.conversation.id;
+      setConversationId(data.conversation.id);
+      setConversation(data.conversation);
+      setMessages([{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
+      setInput("");
+    } catch (error) {
+      setMessages((prev) => [...prev, { id: Date.now(), sender: "bot", isError: true, text: error.message || "Percakapan baru gagal dibuat." }]);
+    } finally {
+      setIsTyping(false);
+    }
   };
 
   const renderStatus = () => {
@@ -567,7 +611,7 @@ function Chatbot() {
                 key={index}
                 className="topic-button"
                 onClick={() => sendMessage(topic.label)}
-                disabled={isTyping}
+                disabled={isTyping || isRestoring}
               >
                 <span>{topic.icon}</span>
                 {topic.label}
@@ -586,6 +630,7 @@ function Chatbot() {
                 <p>
                   <span></span> Konsultasi Kulit Berbasis Fuzzy Mamdani
                 </p>
+                {conversation?.status && <small>Tahap: {conversation.status.replaceAll("_", " ")}</small>}
               </div>
             </div>
 
@@ -627,7 +672,7 @@ function Chatbot() {
                       {message.promptSliders && (
                         <SymptomSliderCard
                           initialValues={message.promptSliders}
-                          disabled={isTyping}
+                          disabled={isTyping || isRestoring}
                           submitted={Boolean(message.sliderSubmitted)}
                           onSubmit={(vals) =>
                             handleSliderSubmit(message.id, vals)
@@ -687,13 +732,20 @@ function Chatbot() {
                         <div className="chat-quick-chips">
                           {message.quickReplies.map((chip, chipIdx) => (
                             <button
-                              key={chipIdx}
+                              key={typeof chip === "string" ? chipIdx : `${chip.action}-${chip.label}-${chipIdx}`}
                               type="button"
                               className="chat-quick-chip"
-                              disabled={isTyping}
-                              onClick={() => sendMessage(chip)}
+                              disabled={isTyping || isRestoring}
+                              onClick={() => sendMessage(
+                                typeof chip === "string" ? chip : chip.label,
+                                null,
+                                typeof chip === "string" ? {} : {
+                                  action: chip.action,
+                                  symptom_updates: chip.symptom_updates,
+                                },
+                              )}
                             >
-                              {chip}
+                              {typeof chip === "string" ? chip : chip.label}
                             </button>
                           ))}
                         </div>
@@ -731,13 +783,13 @@ function Chatbot() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Pilih menu di atas atau ketik keluhan singkatmu..."
-                disabled={isTyping}
+                disabled={isTyping || isRestoring}
               />
 
               <button
                 type="submit"
                 aria-label="Kirim pesan"
-                disabled={!input.trim() || isTyping}
+                disabled={!input.trim() || isTyping || isRestoring}
               >
                 <Send size={19} />
               </button>

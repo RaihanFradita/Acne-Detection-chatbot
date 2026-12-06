@@ -17,6 +17,10 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(() => load("auth_profile"));
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const clearSession = useCallback(() => {
+    setToken(null); setUser(null); setProfile(null); setNotifications([]); setUnreadCount(0);
+    ["access_token", "auth_user", "auth_profile", "rijemaUser"].forEach((k) => localStorage.removeItem(k));
+  }, []);
   const save = (result) => {
     setToken(result.access_token); setUser(result.user); setProfile(result.profile);
     localStorage.setItem("access_token", result.access_token);
@@ -24,12 +28,19 @@ export function AuthProvider({ children }) {
     localStorage.setItem("auth_profile", JSON.stringify(result.profile));
     localStorage.setItem("rijemaUser", JSON.stringify(result.profile));
   };
-  const authFetch = useCallback((url, options = {}) => fetch(url, { ...options,
-    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}) } }), [token]);
+  const authFetch = useCallback(async (url, options = {}) => {
+    const response = await fetch(url, { ...options,
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+    if (response.status === 401) {
+      clearSession();
+      throw new Error("Sesi berakhir. Silakan masuk kembali.");
+    }
+    return response;
+  }, [token, clearSession]);
   const login = async (email, password) => { const r = await fetch("/api/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({email,password}) }); const data = await parseJson(r, "Email atau password salah."); save(data); return data; };
   const register = async (payload) => { const r = await fetch("/api/auth/register", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload) }); const data = await parseJson(r, "Pendaftaran gagal."); save(data); return data; };
-  const logout = () => { setToken(null);setUser(null);setProfile(null);setNotifications([]);setUnreadCount(0);["access_token","auth_user","auth_profile","rijemaUser"].forEach((k)=>localStorage.removeItem(k)); };
+  const logout = clearSession;
   const updateProfile = async (values) => { const r=await authFetch("/api/auth/profile",{method:"PUT",body:JSON.stringify(values)});const data=await parseJson(r,"Profil gagal diperbarui.");setProfile(data.profile);localStorage.setItem("auth_profile",JSON.stringify(data.profile));return data.profile; };
   const refreshNotifications=useCallback(async()=>{if(!token)return;try{const r=await authFetch("/api/notifications");if(r.ok){const d=await r.json();setNotifications(d.notifications||[]);setUnreadCount(d.unread_count||0);}}catch{/* retry next interval */}},[token,authFetch]);
   useEffect(()=>{if(!token)return undefined;refreshNotifications();const id=setInterval(refreshNotifications,15000);return()=>clearInterval(id);},[token,refreshNotifications]);
