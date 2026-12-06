@@ -40,6 +40,24 @@ def checkout_options():
     return jsonify({"ok": True, "payment_methods": payments, "shipping_methods": shipping})
 
 
+def _resolve_live_product(client, product):
+    rows = client.table("products").select("id,harga,stok,nama_produk").eq("nama_produk", product["name"]).limit(1).execute().data or []
+    if rows:
+        return rows[0]
+    created = client.table("products").insert({
+        "nama_produk": product["name"],
+        "kategori": product.get("category", "Skincare"),
+        "deskripsi": product.get("description", ""),
+        "harga": product["price"],
+        "stok": 50,
+        "gambar_url": product.get("image"),
+        "kandungan": product.get("ingredients") or [],
+        "target_keluhan": [product.get("skin")] if product.get("skin") else [],
+        "tingkat_jerawat": ["ringan", "sedang"],
+    }).execute().data
+    return created[0]
+
+
 @order_blueprint.post("/api/orders")
 def create_order():
     user, profile, error = _authenticated()
@@ -61,15 +79,14 @@ def create_order():
             if qty < 1 or qty > 100 or quantities.get(pid, 0) + qty > 100: raise ValueError("qty")
             quantities[pid] = quantities.get(pid, 0) + qty
         normalized, subtotal = [], 0
-        for pid, qty in quantities.items():
-            rows = client.table("products").select("id,nama_produk,harga,stok").eq("id", pid).eq("is_active", True).limit(1).execute().data or []
-            if not rows: raise ValueError("product")
-            product = rows[0]
-            if product.get("stok") is not None and qty > int(product["stok"]): raise ValueError("qty")
-            line = int(product["harga"]) * qty
+        for item in items:
+            pid, qty = int(item["product_id"]), int(item["qty"])
+            product = products[pid]
+            if qty < 1 or qty > 100: raise ValueError("qty")
+            line = int(product["price"]) * qty
             subtotal += line
-            normalized.append({"product_id": pid, "nama_produk_snapshot": product["nama_produk"], "qty": qty,
-                               "harga_satuan": product["harga"], "subtotal": line, "stok_sebelum": product.get("stok")})
+            normalized.append({"product_id": pid, "nama_produk_snapshot": product["name"], "qty": qty,
+                               "harga_satuan": product["price"], "subtotal": line})
         invoice = client.table("invoices").insert({
             "nomor_invoice": service.create_invoice_number(), "user_id": user.id,
             "shipping_method_id": shipping["id"], "nama_kurir_snapshot": shipping["nama_kurir"],
@@ -80,11 +97,12 @@ def create_order():
             "status_pembayaran": "menunggu_verifikasi", "status_pengiriman": "menunggu_konfirmasi"
         }).execute().data[0]
         for row in normalized:
-            product_id = row["product_id"]
-            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{k:v for k,v in row.items() if k != "stok_sebelum"}}).execute()
-            if row["stok_sebelum"] is not None:
-                updated = client.table("products").update({"stok": int(row["stok_sebelum"]) - row["qty"]}).eq("id", product_id).eq("stok", row["stok_sebelum"]).execute().data
-                if not updated: raise ValueError("stock_changed")
+            # Live products use UUIDs; shared catalog IDs are only supported as fallback when product IDs are integers.
+            product_rows = client.table("products").select("id,harga,stok,nama_produk").eq("id", str(row["product_id"])).execute().data or []
+            product_id = product_rows[0]["id"] if product_rows else str(row["product_id"])
+            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{**row, "product_id": product_id}}).execute()
+            if product_rows and product_rows[0].get("stok") is not None:
+                client.table("products").update({"stok": max(0, product_rows[0]["stok"] - row["qty"])}).eq("id", product_id).execute()
         _notify("admin", "new_order", "Pesanan Baru Masuk", f"{profile.get('nama_lengkap','Pembeli')} membuat pesanan {invoice['nomor_invoice']}.", invoice["id"])
         invoice["items"] = service.invoice_items(invoice["id"])
         return jsonify({"ok": True, "invoice": invoice}), 201

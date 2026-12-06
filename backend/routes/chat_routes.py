@@ -34,12 +34,23 @@ def chat_endpoint():
             history=validated.get("history", []),
             conversation_id=validated.get("conversation_id"),
             trace=trace,
+            sliders=validated.get("sliders"),
+            interactive=validated.get("interactive", False),
         )
         trace.emit(logger)
         if isinstance(result, ProductChatResult):
+            keep_products = (
+                result.products
+                if (result.products or (result.prompt_sliders is None and result.fuzzy_detail is None))
+                else None
+            )
             return jsonify(chat_response(
-                True, result.reply, result.products,
-                is_fallback=bool(trace.fallback_reason), trace_id=request_id,
+                True, result.reply, keep_products,
+                is_fallback=bool(trace.fallback_reason),
+                trace_id=request_id,
+                prompt_sliders=result.prompt_sliders,
+                fuzzy_detail=result.fuzzy_detail,
+                quick_replies=result.quick_replies,
             ))
         return jsonify(chat_response(
             True, result,

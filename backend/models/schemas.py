@@ -15,11 +15,21 @@ class ChatHistoryMessage(BaseModel):
     is_fallback: bool = False
 
 
+class SymptomSliders(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    jerawat: float = Field(ge=0, le=5)
+    iritasi: float = Field(ge=0, le=5)
+    keminyakan: float = Field(ge=0, le=5)
+    kekeringan: float = Field(ge=0, le=5)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: UUID | None = None
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=6)
+    sliders: SymptomSliders | None = None
+    interactive: bool = False
 
 
 class SymptomScores(BaseModel):
@@ -69,13 +79,19 @@ class ChatResponse(BaseModel):
     ok: bool
     reply: str
     products: list[StoreProduct] | None = None
+    prompt_sliders: dict[str, int] | None = None
+    fuzzy_detail: dict | None = None
+    quick_replies: list[str] | None = None
     is_fallback: bool = False
     trace_id: str | None = None
 
 
 class ProductChatResult(BaseModel):
     reply: str
-    products: list[StoreProduct]
+    products: list[StoreProduct] = Field(default_factory=list)
+    prompt_sliders: dict[str, int] | None = None
+    fuzzy_detail: dict | None = None
+    quick_replies: list[str] | None = None
 
 
 class GeneratedAnswer(BaseModel):
@@ -92,6 +108,10 @@ def validate_chat_request(data):
             result["conversation_id"] = str(request.conversation_id)
         if request.history:
             result["history"] = [item.model_dump(mode="json") for item in request.history]
+        if request.sliders is not None:
+            result["sliders"] = request.sliders.model_dump()
+        if request.interactive:
+            result["interactive"] = True
         return result, None
     except ValidationError as exc:
         if not isinstance(data, dict):
@@ -103,11 +123,23 @@ def validate_chat_request(data):
         return None, "Format request tidak valid."
 
 
-def chat_response(ok, reply, products=None, is_fallback=False, trace_id=None):
+def chat_response(
+    ok,
+    reply,
+    products=None,
+    is_fallback=False,
+    trace_id=None,
+    prompt_sliders=None,
+    fuzzy_detail=None,
+    quick_replies=None,
+):
     return ChatResponse(
         ok=ok,
         reply=reply,
         products=products,
+        prompt_sliders=prompt_sliders,
+        fuzzy_detail=fuzzy_detail,
+        quick_replies=quick_replies,
         is_fallback=is_fallback,
         trace_id=trace_id,
     ).model_dump(mode="json", exclude_none=True)
