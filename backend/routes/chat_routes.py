@@ -13,7 +13,6 @@ from utils.logger import PipelineTrace
 logger = logging.getLogger(__name__)
 chat_blueprint = Blueprint("chat", __name__)
 
-
 @chat_blueprint.post("/api/chat")
 def chat_endpoint():
     validated, error = validate_chat_request(request.get_json(silent=True))

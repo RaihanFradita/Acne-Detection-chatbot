@@ -1,11 +1,30 @@
 """Checkout, invoice, and fulfillment endpoints for the live Supabase schema."""
 
 from datetime import datetime, timezone
+from uuid import UUID
 from flask import Blueprint, jsonify, request
 from routes.auth_routes import _authenticated, _error
 from services import supabase_service as service
 
 order_blueprint = Blueprint("orders", __name__)
+
+
+@order_blueprint.get("/api/products")
+def list_products():
+    client = service.db()
+    products = client.table("products").select(
+        "id,nama_produk,kategori,deskripsi,harga,stok,gambar_url,kandungan,target_keluhan,tingkat_jerawat"
+    ).eq("is_active", True).execute().data or []
+    reviews = client.table("reviews").select("product_id,rating").execute().data or []
+    ratings = {}
+    for review in reviews:
+        bucket = ratings.setdefault(str(review["product_id"]), [])
+        bucket.append(review.get("rating", 0))
+    for product in products:
+        values = ratings.get(str(product["id"]), [])
+        product["average_rating"] = round(sum(values) / len(values), 2) if values else 0
+        product["review_count"] = len(values)
+    return jsonify({"ok": True, "products": products})
 
 
 def _notify(target_role, tipe, judul, pesan, invoice_id, user_id=None):
@@ -35,16 +54,22 @@ def create_order():
     try:
         payment = client.table("payment_methods").select("*").eq("id", data["payment_method_id"]).eq("is_active", True).single().execute().data
         shipping = client.table("shipping_methods").select("*").eq("id", data["shipping_method_id"]).eq("is_active", True).single().execute().data
-        products = service.products_by_id()
-        normalized, subtotal = [], 0
+        quantities = {}
         for item in items:
-            pid, qty = int(item["product_id"]), int(item["qty"])
-            product = products[pid]
-            if qty < 1 or qty > 100: raise ValueError("qty")
-            line = int(product["price"]) * qty
+            pid = str(UUID(str(item["product_id"])))
+            qty = int(item["qty"])
+            if qty < 1 or qty > 100 or quantities.get(pid, 0) + qty > 100: raise ValueError("qty")
+            quantities[pid] = quantities.get(pid, 0) + qty
+        normalized, subtotal = [], 0
+        for pid, qty in quantities.items():
+            rows = client.table("products").select("id,nama_produk,harga,stok").eq("id", pid).eq("is_active", True).limit(1).execute().data or []
+            if not rows: raise ValueError("product")
+            product = rows[0]
+            if product.get("stok") is not None and qty > int(product["stok"]): raise ValueError("qty")
+            line = int(product["harga"]) * qty
             subtotal += line
-            normalized.append({"product_id": pid, "nama_produk_snapshot": product["name"], "qty": qty,
-                               "harga_satuan": product["price"], "subtotal": line})
+            normalized.append({"product_id": pid, "nama_produk_snapshot": product["nama_produk"], "qty": qty,
+                               "harga_satuan": product["harga"], "subtotal": line, "stok_sebelum": product.get("stok")})
         invoice = client.table("invoices").insert({
             "nomor_invoice": service.create_invoice_number(), "user_id": user.id,
             "shipping_method_id": shipping["id"], "nama_kurir_snapshot": shipping["nama_kurir"],
@@ -55,12 +80,11 @@ def create_order():
             "status_pembayaran": "menunggu_verifikasi", "status_pengiriman": "menunggu_konfirmasi"
         }).execute().data[0]
         for row in normalized:
-            # Live products use UUIDs; shared catalog IDs are only supported as fallback when product IDs are integers.
-            product_rows = client.table("products").select("id,harga,stok,nama_produk").eq("id", str(row["product_id"])).execute().data or []
-            product_id = product_rows[0]["id"] if product_rows else str(row["product_id"])
-            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{**row, "product_id": product_id}}).execute()
-            if product_rows and product_rows[0].get("stok") is not None:
-                client.table("products").update({"stok": max(0, product_rows[0]["stok"] - row["qty"])}).eq("id", product_id).execute()
+            product_id = row["product_id"]
+            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{k:v for k,v in row.items() if k != "stok_sebelum"}}).execute()
+            if row["stok_sebelum"] is not None:
+                updated = client.table("products").update({"stok": int(row["stok_sebelum"]) - row["qty"]}).eq("id", product_id).eq("stok", row["stok_sebelum"]).execute().data
+                if not updated: raise ValueError("stock_changed")
         _notify("admin", "new_order", "Pesanan Baru Masuk", f"{profile.get('nama_lengkap','Pembeli')} membuat pesanan {invoice['nomor_invoice']}.", invoice["id"])
         invoice["items"] = service.invoice_items(invoice["id"])
         return jsonify({"ok": True, "invoice": invoice}), 201
