@@ -24,7 +24,7 @@ from utils.logger import configure_logging  # noqa: E402
 
 def create_app():
     app = Flask(__name__)
-    app.config["MAX_CONTENT_LENGTH"] = 32 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
     CORS(app)
     app.register_blueprint(auth_blueprint)
     app.register_blueprint(chat_blueprint)

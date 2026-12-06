@@ -25,7 +25,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem("rijemaUser", JSON.stringify(result.profile));
   };
   const authFetch = useCallback((url, options = {}) => fetch(url, { ...options,
-    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers,
+    headers: { ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...options.headers,
       ...(token ? { Authorization: `Bearer ${token}` } : {}) } }), [token]);
   const login = async (email, password) => { const r = await fetch("/api/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({email,password}) }); const data = await parseJson(r, "Email atau password salah."); save(data); return data; };
   const register = async (payload) => { const r = await fetch("/api/auth/register", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload) }); const data = await parseJson(r, "Pendaftaran gagal."); save(data); return data; };
