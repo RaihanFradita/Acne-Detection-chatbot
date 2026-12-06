@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
 
 
 class ChatHistoryMessage(BaseModel):
@@ -30,6 +30,10 @@ class ChatRequest(BaseModel):
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=6)
     sliders: SymptomSliders | None = None
     interactive: bool = False
+    client_request_id: str | None = Field(default=None, min_length=1, max_length=120)
+    action: Literal["confirm_symptoms", "correct_symptoms", "submit_severity", "reset"] | None = None
+    symptom_updates: dict | None = None
+    severities: dict[str, StrictFloat | StrictInt] | None = None
 
 
 class SymptomScores(BaseModel):
@@ -81,9 +85,12 @@ class ChatResponse(BaseModel):
     products: list[StoreProduct] | None = None
     prompt_sliders: dict[str, int] | None = None
     fuzzy_detail: dict | None = None
-    quick_replies: list[str] | None = None
+    quick_replies: list[str | dict] | None = None
     is_fallback: bool = False
     trace_id: str | None = None
+    conversation: dict | None = None
+    message: dict | None = None
+    assessment: dict | None = None
 
 
 class ProductChatResult(BaseModel):
@@ -91,7 +98,7 @@ class ProductChatResult(BaseModel):
     products: list[StoreProduct] = Field(default_factory=list)
     prompt_sliders: dict[str, int] | None = None
     fuzzy_detail: dict | None = None
-    quick_replies: list[str] | None = None
+    quick_replies: list[str | dict] | None = None
 
 
 class GeneratedAnswer(BaseModel):
@@ -112,6 +119,14 @@ def validate_chat_request(data):
             result["sliders"] = request.sliders.model_dump()
         if request.interactive:
             result["interactive"] = True
+        if request.client_request_id:
+            result["client_request_id"] = request.client_request_id
+        if request.action:
+            result["action"] = request.action
+        if request.symptom_updates is not None:
+            result["symptom_updates"] = request.symptom_updates
+        if request.severities is not None:
+            result["severities"] = request.severities
         return result, None
     except ValidationError as exc:
         if not isinstance(data, dict):
@@ -132,6 +147,9 @@ def chat_response(
     prompt_sliders=None,
     fuzzy_detail=None,
     quick_replies=None,
+    conversation=None,
+    message=None,
+    assessment=None,
 ):
     return ChatResponse(
         ok=ok,
@@ -140,6 +158,9 @@ def chat_response(
         prompt_sliders=prompt_sliders,
         fuzzy_detail=fuzzy_detail,
         quick_replies=quick_replies,
+        conversation=conversation,
+        message=message,
+        assessment=assessment,
         is_fallback=is_fallback,
         trace_id=trace_id,
     ).model_dump(mode="json", exclude_none=True)
