@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+﻿import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const AuthContext = createContext(null);
 const load = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -29,9 +29,14 @@ export function AuthProvider({ children }) {
     localStorage.setItem("rijemaUser", JSON.stringify(result.profile));
   };
   const authFetch = useCallback(async (url, options = {}) => {
-    const response = await fetch(url, { ...options,
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers,
-        ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
     if (response.status === 401) {
       clearSession();
       throw new Error("Sesi berakhir. Silakan masuk kembali.");
