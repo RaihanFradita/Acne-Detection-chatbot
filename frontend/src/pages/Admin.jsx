@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { CheckCircle2, ExternalLink, Eye, PackageCheck, X, XCircle } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import fallbackProducts from "../../../shared/products.json";
@@ -14,7 +15,7 @@ const money = (value) =>
 
 const date = (value) =>
   value
-    ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(value))
+    ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
     : "Tanggal tidak tersedia";
 
 const PAYMENT_STATUS_LABEL = {
@@ -25,14 +26,24 @@ const PAYMENT_STATUS_LABEL = {
   gagal: "Gagal",
 };
 
+const SHIPPING_STATUS_LABEL = {
+  menunggu_konfirmasi: "Menunggu Konfirmasi",
+  proses: "Sedang Dikemas",
+  terkirim: "Dikirim",
+  selesai: "Selesai",
+  dibatalkan: "Dibatalkan",
+};
+
 const normalizeApiOrder = (inv) => ({
   id: inv.nomor_invoice || inv.id,
   dbId: inv.id,
   isRemote: true,
-  name: inv.nama_penerima || "Pembeli",
-  phone: inv.no_hp_penerima || "",
+  name: inv.nama_penerima || inv.buyer?.nama_lengkap || "Pembeli",
+  phone: inv.no_hp_penerima || inv.buyer?.no_hp || "",
   email: inv.buyer?.email || "",
   createdAt: inv.created_at,
+  subtotal: Number(inv.subtotal_produk || 0),
+  shippingCost: Number(inv.ongkir || 0),
   total: Number(inv.total_bayar || 0),
   payment: inv.nama_pembayaran_snapshot || "",
   courierName: inv.nama_kurir_snapshot || "",
@@ -40,13 +51,15 @@ const normalizeApiOrder = (inv) => ({
   address: inv.alamat_pengiriman || "",
   paymentStatus: inv.status_pembayaran || "",
   shippingStatus: inv.status_pengiriman || "",
+  rejectionReason: inv.alasan_penolakan || "",
   status: PAYMENT_STATUS_LABEL[inv.status_pembayaran] || inv.status_pengiriman || "Menunggu",
   proofUrl: inv.bukti_pembayaran_url || "",
   items: (inv.items || []).map((item) => ({
     id: item.id,
     name: item.nama_produk_snapshot,
     quantity: item.qty,
-    price: item.harga_satuan,
+    price: Number(item.harga_satuan || 0),
+    subtotal: Number(item.subtotal || (Number(item.harga_satuan || 0) * Number(item.qty || 0))),
   })),
 });
 
@@ -58,8 +71,9 @@ const navigation = [
 ];
 
 function Admin() {
+  const navigate = useNavigate();
   const { orders: localOrders, updateOrder } = useCart();
-  const { token, profile, authFetch } = useAuth();
+  const { token, profile, authFetch, logout } = useAuth();
   const [remoteOrders, setRemoteOrders] = useState([]);
   const [products, setProducts] = useState(fallbackProducts);
   const [actionBusy, setActionBusy] = useState(false);
@@ -67,6 +81,12 @@ function Admin() {
   const [section, setSection] = useState("overview");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Semua status");
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [reviewOrderId, setReviewOrderId] = useState("");
+  const [rejectReason, setRejectReason] = useState("");
+  const [trackingInput, setTrackingInput] = useState("");
+
+  const isAdmin = Boolean(token && profile?.role === "admin");
 
   const loadOrders = useCallback(async () => {
     if (!token) return;
@@ -104,7 +124,6 @@ function Admin() {
   }, [loadOrders]);
 
   const orders = token ? remoteOrders : localOrders;
-  const [selectedOrderId, setSelectedOrderId] = useState("");
 
   useEffect(() => {
     if (!selectedOrderId && orders.length) {
@@ -112,7 +131,31 @@ function Admin() {
     }
   }, [orders, selectedOrderId]);
 
-  const handleRemoteAction = async (order, endpoint, body = null) => {
+  const sortedOrders = useMemo(
+    () => [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+    [orders],
+  );
+  const selectedOrder = sortedOrders.find((order) => order.id === selectedOrderId);
+  const reviewOrder = sortedOrders.find((order) => order.id === reviewOrderId);
+
+  useEffect(() => {
+    if (!reviewOrderId) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setReviewOrderId("");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reviewOrderId]);
+
+  const openVerificationModal = (order) => {
+    setSelectedOrderId(order.id);
+    setReviewOrderId(order.id);
+    setRejectReason("");
+    setTrackingInput(order.trackingNumber || "");
+    setActionMsg("");
+  };
+
+  const handleRemoteAction = async (order, endpoint, body = null, closeAfter = false) => {
     setActionBusy(true);
     setActionMsg("");
     try {
@@ -124,6 +167,7 @@ function Admin() {
       if (!r.ok) throw new Error(d.message || "Tindakan gagal.");
       setActionMsg("Status pesanan berhasil diperbarui.");
       await loadOrders();
+      if (closeAfter) setReviewOrderId("");
     } catch (err) {
       setActionMsg(err.message || "Gagal memperbarui pesanan.");
     } finally {
@@ -131,11 +175,6 @@ function Admin() {
     }
   };
 
-  const sortedOrders = useMemo(
-    () => [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
-    [orders],
-  );
-  const selectedOrder = sortedOrders.find((order) => order.id === selectedOrderId);
   const visibleOrders = sortedOrders.filter((order) => {
     const haystack = `${order.id} ${order.name} ${order.email}`.toLowerCase();
     return (
@@ -143,6 +182,7 @@ function Admin() {
       (status === "Semua status" || order.status === status)
     );
   });
+
   const customers = useMemo(() => {
     const byEmail = new Map();
     for (const order of orders) {
@@ -161,12 +201,16 @@ function Admin() {
     }
     return [...byEmail.values()].sort((a, b) => new Date(b.latest) - new Date(a.latest));
   }, [orders]);
+
   const visibleCustomers = customers.filter((customer) =>
     `${customer.name} ${customer.email}`.toLowerCase().includes(query.toLowerCase()),
   );
   const visibleProducts = products.filter((product) =>
     `${product.name} ${product.category}`.toLowerCase().includes(query.toLowerCase()),
   );
+  const pendingVerificationCount = sortedOrders.filter(
+    (order) => order.paymentStatus === "menunggu_verifikasi",
+  ).length;
 
   const changeSection = (nextSection) => {
     setSection(nextSection);
@@ -199,21 +243,33 @@ function Admin() {
               <td data-label="Total">{money(order.total)}</td>
               <td data-label="Status"><span className="admin-status">{order.status || "Status tidak tersedia"}</span></td>
               <td data-label="Aksi">
-                <button
-                  className="admin-row-action"
-                  onClick={() => {
-                    setSelectedOrderId(order.id);
-                    if (compact) changeSection("orders");
-                  }}
-                  type="button"
-                >
-                  {compact ? "Kelola pesanan" : "Lihat detail"}
-                </button>
+                <div className="admin-row-actions">
+                  <button
+                    className="admin-row-action"
+                    onClick={() => {
+                      setSelectedOrderId(order.id);
+                      if (compact) changeSection("orders");
+                    }}
+                    type="button"
+                  >
+                    {compact ? "Kelola" : "Detail"}
+                  </button>
+                  {order.isRemote && (
+                    <button
+                      className="admin-row-action admin-row-verify"
+                      onClick={() => openVerificationModal(order)}
+                      type="button"
+                    >
+                      <Eye size={13} />
+                      {order.paymentStatus === "menunggu_verifikasi" ? "Cek Bukti" : "Invoice"}
+                    </button>
+                  )}
+                </div>
               </td>
             </tr>
           ))}
           {!visibleOrders.length && (
-            <tr><td className="admin-empty-row" colSpan="6">Belum ada pesanan yang cocok. Pesanan dari checkout tersimpan di browser ini.</td></tr>
+            <tr><td className="admin-empty-row" colSpan="6">Belum ada pesanan yang cocok.</td></tr>
           )}
         </tbody>
       </table>
@@ -245,9 +301,27 @@ function Admin() {
         </nav>
 
         <div className="admin-sidebar-note">
-          <strong>Data lokal</strong>
-          <p>Admin ini membaca pesanan dari browser yang sedang dipakai.</p>
+          <strong>{isAdmin ? profile?.nama_lengkap || "Admin Terhubung" : "Belum login admin"}</strong>
+          <p>
+            {isAdmin
+              ? `Terhubung ke Supabase (${profile?.email || "role: admin"}).`
+              : "Masuk dengan akun ber-role admin untuk memverifikasi bukti bayar."}
+          </p>
         </div>
+        {token ? (
+          <button
+            className="admin-store-link admin-logout-btn"
+            onClick={() => {
+              logout();
+              navigate("/login-admin");
+            }}
+            type="button"
+          >
+            Keluar akun admin
+          </button>
+        ) : (
+          <Link className="admin-store-link" to="/login-admin">Masuk sebagai admin</Link>
+        )}
         <Link className="admin-store-link" to="/dashboard">Kembali ke halaman toko</Link>
       </aside>
 
@@ -265,22 +339,27 @@ function Admin() {
         </header>
 
         <div className="admin-content">
-          <div className="admin-local-notice" role="note">
-            <strong>Mode lokal.</strong> Data pesanan hanya tersedia di browser ini. Halaman belum memakai akun atau akses admin yang terlindungi.
-          </div>
+          {!isAdmin && (
+            <div className="admin-local-notice" role="note">
+              <strong>{token ? "Akses terbatas." : "Belum login admin."}</strong>{" "}
+              {token
+                ? "Akun yang sedang login bukan role admin. Login melalui halaman Masuk Admin dengan akun role admin di Supabase agar bisa menyetujui bukti pembayaran."
+                : "Silakan masuk lewat halaman Masuk Admin untuk melihat pesanan dan bukti pembayaran dari Supabase."}
+            </div>
+          )}
 
           {section === "overview" && (
             <>
               <section className="admin-page-heading">
-                <div><p className="admin-eyebrow">Rijema Dira / Admin</p><h1>Ringkasan toko</h1><p>Pesanan yang tersimpan pada browser ini dan katalog produk toko.</p></div>
+                <div><p className="admin-eyebrow">Rijema Dira / Admin</p><h1>Ringkasan toko</h1><p>Pantau pesanan masuk, verifikasi bukti pembayaran pembeli, dan katalog produk.</p></div>
               </section>
-              <section aria-label="Jumlah data lokal" className="admin-summary">
-                <article><span>Pesanan tersimpan</span><strong>{orders.length}</strong><small>Dari browser ini</small></article>
+              <section aria-label="Ringkasan toko" className="admin-summary">
+                <article><span>Total pesanan</span><strong>{orders.length}</strong><small>{pendingVerificationCount} menunggu konfirmasi bukti</small></article>
                 <article><span>Pelanggan tercatat</span><strong>{customers.length}</strong><small>Dikelompokkan dari pesanan</small></article>
                 <article><span>Produk katalog</span><strong>{products.length}</strong><small>Dari katalog toko</small></article>
               </section>
               <section className="admin-panel">
-                <div className="admin-panel-heading"><div><h2>Pesanan terbaru</h2><p>Urut berdasarkan tanggal checkout.</p></div><button className="admin-text-button" onClick={() => changeSection("orders")} type="button">Lihat semua pesanan</button></div>
+                <div className="admin-panel-heading"><div><h2>Pesanan terbaru</h2><p>Klik Cek Bukti untuk memeriksa invoice dan foto pembayaran sebelum menyetujui.</p></div><button className="admin-text-button" onClick={() => changeSection("orders")} type="button">Lihat semua pesanan</button></div>
                 {renderOrders(true)}
               </section>
             </>
@@ -289,7 +368,7 @@ function Admin() {
           {section === "orders" && (
             <>
               <section className="admin-page-heading">
-                <div><p className="admin-eyebrow">Transaksi toko</p><h1>Pesanan</h1><p>Kelola status kirim untuk pesanan yang dibuat dari browser ini.</p></div>
+                <div><p className="admin-eyebrow">Transaksi toko</p><h1>Pesanan</h1><p>Periksa detail invoice dan foto bukti bayar pembeli sebelum menyetujui dan mengemas pesanan.</p></div>
                 <label className="admin-status-filter">Filter status
                   <select onChange={(event) => setStatus(event.target.value)} value={status}>
                     <option>Semua status</option>
@@ -305,66 +384,37 @@ function Admin() {
                     <>
                       <dl className="admin-order-facts">
                         <div><dt>Penerima</dt><dd>{selectedOrder.name || "Nama tidak tersedia"}</dd></div>
+                        <div><dt>No. HP</dt><dd>{selectedOrder.phone || "Tidak tersedia"}</dd></div>
                         <div><dt>Email</dt><dd>{selectedOrder.email || "Tidak tersedia"}</dd></div>
                         <div><dt>Tanggal</dt><dd>{date(selectedOrder.createdAt)}</dd></div>
-                        <div><dt>Pembayaran</dt><dd>{selectedOrder.payment === "qris" ? "QRIS" : selectedOrder.payment === "cod" ? "Bayar di tempat" : selectedOrder.payment || "Tidak tersedia"}</dd></div>
-                        <div><dt>Kurir</dt><dd>{selectedOrder.courierName || selectedOrder.courier || "Tidak tersedia"}</dd></div>
-                        <div><dt>Nomor resi</dt><dd>{selectedOrder.trackingNumber || "Tidak tersedia"}</dd></div>
-                        <div><dt>Alamat</dt><dd>{[selectedOrder.address, selectedOrder.city, selectedOrder.postalCode].filter(Boolean).join(", ") || "Tidak tersedia"}</dd></div>
+                        <div><dt>Pembayaran</dt><dd>{selectedOrder.payment || "Tidak tersedia"}</dd></div>
+                        <div><dt>Kurir</dt><dd>{selectedOrder.courierName || "Tidak tersedia"}</dd></div>
+                        <div><dt>Nomor resi</dt><dd>{selectedOrder.trackingNumber || "Belum ada"}</dd></div>
+                        <div><dt>Alamat</dt><dd>{selectedOrder.address || "Tidak tersedia"}</dd></div>
                       </dl>
-                      <div className="admin-order-items"><h3>Produk</h3>{(selectedOrder.items || []).map((item) => <div key={item.id}><span>{item.name} × {item.quantity}</span><strong>{money((Number(item.price) || 0) * (Number(item.quantity) || 0))}</strong></div>)}</div>
+                      <div className="admin-order-items"><h3>Produk</h3>{(selectedOrder.items || []).map((item) => <div key={item.id}><span>{item.name} × {item.quantity}</span><strong>{money(item.subtotal)}</strong></div>)}</div>
                       <div className="admin-order-total"><span>Total pesanan</span><strong>{money(selectedOrder.total)}</strong></div>
 
-                      {selectedOrder.proofUrl && (
-                        <div style={{ marginTop: "14px", padding: "12px", border: "1px solid #eedfd8", borderRadius: "10px", background: "#fdf9f7" }}>
-                          <strong style={{ display: "block", fontSize: "12px", marginBottom: "8px" }}>Bukti Pembayaran</strong>
-                          <a href={selectedOrder.proofUrl} target="_blank" rel="noreferrer">
-                            <img
-                              src={selectedOrder.proofUrl}
-                              alt="Bukti pembayaran"
-                              style={{ width: "100%", maxHeight: "220px", objectFit: "contain", borderRadius: "8px", border: "1px solid #e6d4cd" }}
-                            />
-                            <small style={{ display: "block", marginTop: "6px", color: "#a45e58" }}>Klik gambar untuk buka ukuran penuh</small>
-                          </a>
-                        </div>
-                      )}
-
-                      {actionMsg && <p className="admin-inline-note">{actionMsg}</p>}
+                      {actionMsg && !reviewOrder && <p className="admin-inline-note">{actionMsg}</p>}
 
                       {selectedOrder.isRemote ? (
-                        <>
-                          {profile?.role === "admin" && selectedOrder.paymentStatus === "menunggu_verifikasi" && (
-                            <button
-                              className="admin-primary-button"
-                              disabled={actionBusy}
-                              onClick={() => handleRemoteAction(selectedOrder, "approve")}
-                              type="button"
-                            >
-                              {actionBusy ? "Memproses…" : "Setujui Pembayaran"}
-                            </button>
-                          )}
-                          {profile?.role === "admin" && selectedOrder.shippingStatus === "proses" && (
-                            <button
-                              className="admin-primary-button"
-                              disabled={actionBusy}
-                              onClick={() => handleRemoteAction(selectedOrder, "ship")}
-                              type="button"
-                            >
-                              {actionBusy ? "Memproses…" : "Tandai Pesanan Dikirim"}
-                            </button>
-                          )}
-                          {profile?.role !== "admin" && (
-                            <p className="admin-inline-note">Masuk menggunakan akun ber-role <strong>admin</strong> di Supabase untuk menyetujui pembayaran atau mengirim pesanan.</p>
-                          )}
-                        </>
+                        <button
+                          className="admin-primary-button"
+                          onClick={() => openVerificationModal(selectedOrder)}
+                          type="button"
+                        >
+                          {selectedOrder.paymentStatus === "menunggu_verifikasi"
+                            ? "Cek Bukti Pembayaran & Setujui"
+                            : "Lihat Pop-up Invoice & Bukti"}
+                        </button>
                       ) : (
                         <>
                           {selectedOrder.status === "Dikemas" && <button className="admin-primary-button" onClick={() => updateOrder(selectedOrder.id, { status: "Dikirim" })} type="button">Tandai pesanan dikirim</button>}
-                          {selectedOrder.status === "Dikirim" && <p className="admin-inline-note">Status dikirim tersimpan di browser ini. Pelanggan tidak menerima notifikasi otomatis.</p>}
+                          {selectedOrder.status === "Dikirim" && <p className="admin-inline-note">Status dikirim tersimpan di browser ini.</p>}
                         </>
                       )}
                     </>
-                  ) : <p className="admin-empty-state">Belum ada pesanan di browser ini. Pesanan baru akan muncul setelah checkout.</p>}
+                  ) : <p className="admin-empty-state">Pilih pesanan dari daftar untuk melihat detail dan memeriksa bukti pembayaran.</p>}
                 </aside>
               </div>
             </>
@@ -372,11 +422,11 @@ function Admin() {
 
           {section === "customers" && (
             <>
-              <section className="admin-page-heading"><div><p className="admin-eyebrow">Data dari checkout</p><h1>Pelanggan</h1><p>Daftar ini hanya merangkum pelanggan yang pernah checkout pada browser ini.</p></div></section>
+              <section className="admin-page-heading"><div><p className="admin-eyebrow">Data dari checkout</p><h1>Pelanggan</h1><p>Daftar pelanggan yang pernah melakukan pemesanan.</p></div></section>
               <section className="admin-panel"><div className="admin-panel-heading"><div><h2>Pelanggan dari pesanan</h2><p>{visibleCustomers.length} pelanggan ditemukan.</p></div></div>
                 <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Nama</th><th>Email</th><th>Jumlah pesanan</th><th>Total belanja</th><th>Pesanan terakhir</th></tr></thead><tbody>
                   {visibleCustomers.map((customer) => <tr key={customer.email || customer.name}><td data-label="Nama"><strong>{customer.name}</strong></td><td data-label="Email">{customer.email || "Tidak tersedia"}</td><td data-label="Jumlah pesanan">{customer.orders}</td><td data-label="Total belanja">{money(customer.total)}</td><td data-label="Pesanan terakhir">{date(customer.latest)}</td></tr>)}
-                  {!visibleCustomers.length && <tr><td className="admin-empty-row" colSpan="5">Belum ada data pelanggan. Data akan tercatat setelah checkout di browser ini.</td></tr>}
+                  {!visibleCustomers.length && <tr><td className="admin-empty-row" colSpan="5">Belum ada data pelanggan.</td></tr>}
                 </tbody></table></div>
               </section>
             </>
@@ -384,7 +434,7 @@ function Admin() {
 
           {section === "products" && (
             <>
-              <section className="admin-page-heading"><div><p className="admin-eyebrow">Katalog toko</p><h1>Produk</h1><p>Informasi produk dibaca dari katalog bersama. Stok dan perubahan produk belum tersedia.</p></div></section>
+              <section className="admin-page-heading"><div><p className="admin-eyebrow">Katalog toko</p><h1>Produk</h1><p>Daftar produk dari database Supabase.</p></div></section>
               <section aria-label="Katalog produk" className="admin-product-list">
                 {visibleProducts.map((product) => (
                   <article className="admin-product" key={product.id}>
@@ -399,6 +449,193 @@ function Admin() {
           )}
         </div>
       </main>
+
+      {/* POP-UP VERIFIKASI BUKTI PEMBAYARAN & INVOICE */}
+      {reviewOrder && (
+        <div
+          aria-labelledby="verify-modal-title"
+          aria-modal="true"
+          className="admin-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setReviewOrderId("");
+          }}
+          role="dialog"
+        >
+          <div className="admin-modal">
+            <header className="admin-modal-header">
+              <div>
+                <span className="admin-eyebrow">Verifikasi Pembayaran & Invoice</span>
+                <h2 id="verify-modal-title">{reviewOrder.id}</h2>
+                <p className="admin-modal-date">{date(reviewOrder.createdAt)}</p>
+              </div>
+              <div className="admin-modal-badges">
+                <span className={`admin-badge pay-${reviewOrder.paymentStatus}`}>
+                  {PAYMENT_STATUS_LABEL[reviewOrder.paymentStatus] || reviewOrder.paymentStatus}
+                </span>
+                <span className={`admin-badge ship-${reviewOrder.shippingStatus}`}>
+                  {SHIPPING_STATUS_LABEL[reviewOrder.shippingStatus] || reviewOrder.shippingStatus}
+                </span>
+                <button
+                  aria-label="Tutup pop-up"
+                  className="admin-modal-close"
+                  onClick={() => setReviewOrderId("")}
+                  type="button"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </header>
+
+            <div className="admin-modal-body">
+              <section className="admin-modal-invoice">
+                <h3>Detail Pembayaran & Invoice</h3>
+                <dl className="admin-modal-facts">
+                  <div><dt>Pembeli</dt><dd>{reviewOrder.name}</dd></div>
+                  <div><dt>No. HP</dt><dd>{reviewOrder.phone || "Tidak tersedia"}</dd></div>
+                  <div><dt>Email</dt><dd>{reviewOrder.email || "Tidak tersedia"}</dd></div>
+                  <div><dt>Alamat</dt><dd>{reviewOrder.address}</dd></div>
+                  <div><dt>Kurir</dt><dd>{reviewOrder.courierName}</dd></div>
+                  <div><dt>Metode Bayar</dt><dd>{reviewOrder.payment}</dd></div>
+                </dl>
+
+                <div className="admin-modal-items">
+                  <h4>Rincian Produk</h4>
+                  {(reviewOrder.items || []).map((item) => (
+                    <div className="admin-modal-item-row" key={item.id}>
+                      <span>{item.name} × {item.quantity}</span>
+                      <strong>{money(item.subtotal)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="admin-modal-totals">
+                  <div><span>Subtotal Produk</span><span>{money(reviewOrder.subtotal)}</span></div>
+                  <div><span>Ongkos Kirim</span><span>{money(reviewOrder.shippingCost)}</span></div>
+                  <div className="admin-modal-grand">
+                    <span>Total Harus Dibayar</span>
+                    <strong>{money(reviewOrder.total)}</strong>
+                  </div>
+                </div>
+              </section>
+
+              <section className="admin-modal-proof">
+                <h3>Foto Bukti Pembayaran Pembeli</h3>
+                {reviewOrder.proofUrl ? (
+                  <div className="admin-proof-viewer">
+                    <a href={reviewOrder.proofUrl} rel="noreferrer" target="_blank">
+                      <img alt={`Bukti pembayaran ${reviewOrder.id}`} src={reviewOrder.proofUrl} />
+                    </a>
+                    <a
+                      className="admin-proof-open-link"
+                      href={reviewOrder.proofUrl}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      <ExternalLink size={14} /> Buka foto ukuran penuh di tab baru
+                    </a>
+                  </div>
+                ) : (
+                  <div className="admin-proof-empty">
+                    <p>Pembeli belum mengunggah foto bukti pembayaran.</p>
+                  </div>
+                )}
+
+                {reviewOrder.rejectionReason && (
+                  <p className="admin-modal-reject-note">
+                    Alasan penolakan terakhir: {reviewOrder.rejectionReason}
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {actionMsg && <p className="admin-modal-feedback" role="status">{actionMsg}</p>}
+
+            <footer className="admin-modal-footer">
+              {isAdmin && reviewOrder.paymentStatus === "menunggu_verifikasi" && (
+                <div className="admin-modal-decision">
+                  <input
+                    aria-label="Alasan penolakan (opsional jika menolak)"
+                    className="admin-modal-input"
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="Alasan penolakan (isi jika bukti tidak sesuai)"
+                    type="text"
+                    value={rejectReason}
+                  />
+                  <div className="admin-modal-action-btns">
+                    <button
+                      className="admin-btn-reject"
+                      disabled={actionBusy}
+                      onClick={() =>
+                        handleRemoteAction(
+                          reviewOrder,
+                          "reject",
+                          { alasan_penolakan: rejectReason },
+                          true,
+                        )
+                      }
+                      type="button"
+                    >
+                      <XCircle size={15} /> Tolak Bukti
+                    </button>
+                    <button
+                      className="admin-btn-approve"
+                      disabled={actionBusy}
+                      onClick={() => handleRemoteAction(reviewOrder, "approve", null, true)}
+                      type="button"
+                    >
+                      <CheckCircle2 size={15} />{" "}
+                      {actionBusy ? "Memproses…" : "Setujui & Kemas Pesanan"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isAdmin && reviewOrder.shippingStatus === "proses" && (
+                <div className="admin-modal-decision">
+                  <input
+                    aria-label="Nomor resi pengiriman (opsional)"
+                    className="admin-modal-input"
+                    onChange={(e) => setTrackingInput(e.target.value)}
+                    placeholder="Masukkan nomor resi pengiriman (opsional)"
+                    type="text"
+                    value={trackingInput}
+                  />
+                  <button
+                    className="admin-btn-approve"
+                    disabled={actionBusy}
+                    onClick={() =>
+                      handleRemoteAction(
+                        reviewOrder,
+                        "ship",
+                        trackingInput.trim() ? { nomor_resi: trackingInput.trim() } : null,
+                        true,
+                      )
+                    }
+                    type="button"
+                  >
+                    <PackageCheck size={15} />{" "}
+                    {actionBusy ? "Memproses…" : "Tandai Pesanan Dikirim"}
+                  </button>
+                </div>
+              )}
+
+              {!isAdmin && (
+                <p className="admin-inline-note" style={{ margin: 0 }}>
+                  Login sebagai akun role <strong>admin</strong> untuk menyetujui atau menolak bukti pembayaran.
+                </p>
+              )}
+
+              <button
+                className="admin-btn-close"
+                onClick={() => setReviewOrderId("")}
+                type="button"
+              >
+                Tutup
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

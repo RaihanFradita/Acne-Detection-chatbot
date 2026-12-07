@@ -191,7 +191,18 @@ def list_orders():
     query = service.db().table("invoices").select("*").order("created_at", desc=True)
     if profile.get("role") == "pembeli": query = query.eq("user_id", user.id)
     invoices = query.execute().data or []
-    return jsonify({"ok": True, "orders": [service.invoice_detail(inv) for inv in invoices]})
+    user_ids = list({inv["user_id"] for inv in invoices if inv.get("user_id")})
+    buyers = {}
+    if user_ids:
+        rows = service.db().table("profiles").select("id,nama_lengkap,email,no_hp").in_("id", user_ids).execute().data or []
+        buyers = {row["id"]: row for row in rows}
+    orders = []
+    for inv in invoices:
+        detail = service.invoice_detail(inv)
+        if inv.get("user_id") in buyers:
+            detail["buyer"] = buyers[inv["user_id"]]
+        orders.append(detail)
+    return jsonify({"ok": True, "orders": orders})
 
 
 @order_blueprint.get("/api/orders/<invoice_id>/invoice")
@@ -225,6 +236,21 @@ def _transition(invoice_id, role, from_status, updates, target, kind, title, mes
 @order_blueprint.patch("/api/orders/<invoice_id>/approve")
 def approve(invoice_id):
     return _transition(invoice_id, "admin", {"status_pembayaran":"menunggu_verifikasi"}, {"status_pembayaran":"berhasil","status_pengiriman":"proses"}, "pembeli", "order_approved", "Pembayaran Disetujui", lambda i,p:f"Pesanan {i['nomor_invoice']} telah disetujui admin dan sedang dikemas.")
+
+
+@order_blueprint.patch("/api/orders/<invoice_id>/reject")
+def reject(invoice_id):
+    data = request.get_json(silent=True) or {}
+    reason = data.get("alasan_penolakan", "").strip() if isinstance(data.get("alasan_penolakan"), str) else ""
+    updates = {"status_pembayaran": "ditolak"}
+    if reason:
+        updates["alasan_penolakan"] = reason[:300]
+    suffix = f" Alasan: {reason[:200]}" if reason else ""
+    return _transition(
+        invoice_id, "admin", {"status_pembayaran": "menunggu_verifikasi"}, updates,
+        "pembeli", "order_rejected", "Pembayaran Ditolak",
+        lambda i, p: f"Bukti pembayaran untuk {i['nomor_invoice']} ditolak admin.{suffix}",
+    )
 
 
 @order_blueprint.patch("/api/orders/<invoice_id>/ship")

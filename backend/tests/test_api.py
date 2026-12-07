@@ -135,6 +135,23 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("fuzzy_detail", payload)
         self.assertTrue(payload["quick_replies"])
 
+    @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
+    @patch("routes.order_routes._transition")
+    @patch("routes.auth_routes.supabase_service.get_user_from_token")
+    def test_admin_can_approve_and_reject_payment_proof(self, get_user, transition):
+        get_user.return_value = (SimpleNamespace(id="admin-1"), {"id": "admin-1", "role": "admin"})
+        transition.return_value = ({"ok": True, "invoice": {"id": "inv-1", "status_pembayaran": "berhasil"}}, 200)
+        res_approve = self.client.patch("/api/orders/inv-1/approve", headers={"Authorization": "Bearer tok"})
+        self.assertEqual(res_approve.status_code, 200)
+
+        res_reject = self.client.patch(
+            "/api/orders/inv-1/reject",
+            headers={"Authorization": "Bearer tok"},
+            json={"alasan_penolakan": "Nominal tidak sesuai"},
+        )
+        self.assertEqual(res_reject.status_code, 200)
+        self.assertEqual(transition.call_args_list[1].args[3]["alasan_penolakan"], "Nominal tidak sesuai")
+
 
 if __name__ == "__main__":
     unittest.main()

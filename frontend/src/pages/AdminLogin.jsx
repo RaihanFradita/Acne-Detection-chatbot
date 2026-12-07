@@ -1,14 +1,32 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import "../styles/admin-login.css";
 
 function AdminLogin() {
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const navigate = useNavigate();
+  const { login, logout } = useAuth();
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    event.currentTarget.reset();
-    setMessage("Autentikasi admin belum tersedia. Buka pratinjau lokal untuk melihat halaman admin.");
+    setError("");
+    setSubmitting(true);
+    const form = new FormData(event.currentTarget);
+    try {
+      const data = await login(form.get("email"), form.get("password"));
+      if (data?.profile?.role !== "admin") {
+        logout();
+        setError("Akun ini bukan admin/penjual. Silakan login dengan akun admin.");
+        return;
+      }
+      navigate("/admin");
+    } catch (requestError) {
+      setError(requestError.message || "Email atau kata sandi admin salah.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -21,11 +39,7 @@ function AdminLogin() {
       <section aria-labelledby="admin-login-title" className="admin-login-card">
         <p className="admin-login-eyebrow">Portal pengelola</p>
         <h1 id="admin-login-title">Masuk Admin</h1>
-        <p className="admin-login-intro">Kelola pesanan dan katalog Rijema Dira.</p>
-
-        <div className="admin-login-notice" role="note">
-          Login belum terhubung ke layanan autentikasi. Jangan masukkan kata sandi asli.
-        </div>
+        <p className="admin-login-intro">Kelola pesanan, cek bukti pembayaran, dan katalog Rijema Dira.</p>
 
         <form className="admin-login-form" onSubmit={handleSubmit}>
           <label htmlFor="admin-email">Email admin</label>
@@ -34,16 +48,17 @@ function AdminLogin() {
           <label htmlFor="admin-password">Kata sandi</label>
           <input autoComplete="current-password" id="admin-password" name="password" placeholder="Kata sandi" required type="password" />
 
-          <button className="admin-login-submit" type="submit">Periksa akses</button>
+          <button className="admin-login-submit" disabled={submitting} type="submit">
+            {submitting ? "Memeriksa akses..." : "Masuk sebagai Admin"}
+          </button>
         </form>
 
-        {message && <p className="admin-login-feedback" role="status">{message}</p>}
+        {error && <p className="admin-login-feedback" role="alert">{error}</p>}
 
-        <Link className="admin-login-preview" to="/admin">Buka pratinjau admin lokal</Link>
         <Link className="admin-login-customer" to="/login">Kembali ke login customer</Link>
       </section>
 
-      <p className="admin-login-footer">Rijema Dira · Akses demo tersimpan di browser ini</p>
+      <p className="admin-login-footer">Rijema Dira · Portal verifikasi pembayaran & pesanan</p>
     </main>
   );
 }
