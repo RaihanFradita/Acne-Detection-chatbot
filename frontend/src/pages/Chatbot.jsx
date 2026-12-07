@@ -13,6 +13,8 @@ import {
   Sliders,
   Sparkles,
   CheckCircle2,
+  History,
+  Plus,
 } from "lucide-react";
 
 import "../styles/chatbot.css";
@@ -358,11 +360,45 @@ function FuzzyDetailPanel({ detail }) {
   );
 }
 
+function mapMessagesFromApi(items) {
+  return (items || []).map((item) => {
+    const metadata = item.metadata || {};
+    return {
+      id: item.id,
+      sender: item.sender === "assistant" ? "bot" : "user",
+      text: item.content,
+      products: metadata.products || [],
+      promptSliders: metadata.prompt_sliders || null,
+      fuzzyDetail: metadata.fuzzy_detail || null,
+      quickReplies: metadata.quick_replies || [],
+      time: item.created_at
+        ? new Date(item.created_at).toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "",
+    };
+  });
+}
+
+function formatConversationDate(isoString) {
+  if (!isoString) return "";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function Chatbot() {
   const { addToCart } = useCart();
   const { authFetch } = useAuth();
   const [conversationId, setConversationId] = useState(null);
   const [conversation, setConversation] = useState(null);
+  const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([
     { ...initialMessage, time: "Hari ini" },
   ]);
@@ -378,6 +414,18 @@ function Chatbot() {
   const conversationRef = useRef(conversationId);
   const sendingRef = useRef(false);
 
+  const refreshConversations = async () => {
+    try {
+      const res = await authFetch("/api/conversations");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data?.conversations)) {
+        setConversations(data.conversations);
+      }
+    } catch {
+      // Non-fatal: keep existing list if refresh fails
+    }
+  };
+
   useEffect(() => {
     let active = true;
     checkHealth(authFetch).then((status) => { if (active) setBackendStatus(status); });
@@ -389,33 +437,28 @@ function Chatbot() {
         const listResponse = await authFetch("/api/conversations");
         const listData = await listResponse.json();
         if (!listResponse.ok) throw new Error(listData?.message || "Percakapan gagal dimuat.");
-        let activeConversation = listData.conversations?.[0];
+        let list = listData.conversations || [];
+        let activeConversation = list[0];
         if (!activeConversation) {
-          const createResponse = await authFetch("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+          const createResponse = await authFetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          });
           const created = await createResponse.json();
           if (!createResponse.ok) throw new Error(created?.message || "Percakapan gagal dibuat.");
           activeConversation = created.conversation;
+          list = [activeConversation];
         }
         const detailResponse = await authFetch(`/api/conversations/${activeConversation.id}`);
         const detail = await detailResponse.json();
         if (!detailResponse.ok) throw new Error(detail?.message || "Riwayat percakapan gagal dimuat.");
         if (!active) return;
+        setConversations(list);
         conversationRef.current = activeConversation.id;
         setConversationId(activeConversation.id);
         setConversation(detail.conversation);
-        const restored = (detail.messages || []).map((item) => {
-          const metadata = item.metadata || {};
-          return {
-            id: item.id,
-            sender: item.sender === "assistant" ? "bot" : "user",
-            text: item.content,
-            products: metadata.products || [],
-            promptSliders: metadata.prompt_sliders || null,
-            fuzzyDetail: metadata.fuzzy_detail || null,
-            quickReplies: metadata.quick_replies || [],
-            time: item.created_at ? new Date(item.created_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "",
-          };
-        });
+        const restored = mapMessagesFromApi(detail.messages);
         setMessages(restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }]);
       } catch (error) {
         if (active) setMessages([{ id: Date.now(), sender: "bot", isError: true, text: error.message || "Riwayat percakapan gagal dimuat." }]);
@@ -466,6 +509,7 @@ function Chatbot() {
       );
       if (conversationRef.current !== sentConversationId) return;
       setConversation(result.conversation);
+      refreshConversations();
 
       setMessages((prev) => [
         ...prev,
@@ -523,16 +567,44 @@ function Chatbot() {
     sendMessage(summary, msgId, { action: "submit_severity", severities });
   };
 
+  const selectConversation = async (targetId) => {
+    if (!targetId || targetId === conversationId || isTyping || isRestoring) return;
+    setIsRestoring(true);
+    try {
+      const detailResponse = await authFetch(`/api/conversations/${targetId}`);
+      const detail = await detailResponse.json();
+      if (!detailResponse.ok) throw new Error(detail?.message || "Riwayat percakapan gagal dimuat.");
+      conversationRef.current = targetId;
+      setConversationId(targetId);
+      setConversation(detail.conversation);
+      const restored = mapMessagesFromApi(detail.messages);
+      setMessages(restored.length ? restored : [{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
+      setInput("");
+    } catch (error) {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), sender: "bot", isError: true, text: error.message || "Gagal memuat sesi percakapan." },
+      ]);
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
   const newConversation = async () => {
     if (isTyping || isRestoring) return;
     setIsTyping(true);
     try {
-      const response = await authFetch("/api/conversations", { method: "POST", body: JSON.stringify({}) });
+      const response = await authFetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data?.message || "Percakapan baru gagal dibuat.");
       conversationRef.current = data.conversation.id;
       setConversationId(data.conversation.id);
       setConversation(data.conversation);
+      setConversations((prev) => [data.conversation, ...prev.filter((item) => item.id !== data.conversation.id)]);
       setMessages([{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
       setInput("");
     } catch (error) {
@@ -617,6 +689,57 @@ function Chatbot() {
                 {topic.label}
               </button>
             ))}
+          </div>
+
+          <div className="chat-history-panel">
+            <div className="chat-history-header">
+              <h3>
+                <History size={15} />
+                Riwayat Konsultasi
+              </h3>
+              <button
+                type="button"
+                className="history-new-btn"
+                onClick={newConversation}
+                disabled={isTyping || isRestoring}
+                title="Buat sesi konsultasi baru"
+              >
+                <Plus size={14} />
+                Baru
+              </button>
+            </div>
+
+            <div className="history-list">
+              {conversations.length === 0 ? (
+                <p className="history-empty">Belum ada riwayat sesi.</p>
+              ) : (
+                conversations.map((item) => {
+                  const isActive = item.id === conversationId;
+                  const statusLabel = item.status === "completed" ? "Selesai" : "Aktif";
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`history-item${isActive ? " active" : ""}`}
+                      onClick={() => selectConversation(item.id)}
+                      disabled={isTyping || isRestoring}
+                    >
+                      <div className="history-item-top">
+                        <span className="history-item-title">
+                          {item.title || "Konsultasi Baru"}
+                        </span>
+                        <span className={`history-status-badge ${item.status === "completed" ? "done" : "open"}`}>
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <small className="history-item-date">
+                        {formatConversationDate(item.updated_at || item.created_at)}
+                      </small>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
         </aside>
 

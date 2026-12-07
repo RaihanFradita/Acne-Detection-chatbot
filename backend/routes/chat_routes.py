@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from models.schemas import ProductChatResult, chat_response, validate_chat_request
 from routes.auth_routes import _authenticated, _error
@@ -23,7 +23,7 @@ def _conversation_view(row):
     return {key: row.get(key) for key in ("id", "title", "status", "state", "state_version", "created_at", "updated_at", "completed_at")}
 
 
-def _quick_replies(status, state):
+def _quick_replies(status, state, assessment=None):
     if status == "asking_followup":
         unknown = state_machine.unknown_symptoms(state)
         if unknown:
@@ -40,7 +40,17 @@ def _quick_replies(status, state):
             {"label": "Saya ingin mengoreksi", "action": "correct_symptoms"},
         ]
     if status == "completed":
+        category = (assessment or {}).get("result_category") or (
+            (assessment or {}).get("fuzzy_breakdown") or {}
+        ).get("tingkat_masalah")
+        category_label = (
+            f"Kenapa kondisi kulit saya masuk kategori {category}?"
+            if category else "Kenapa kondisi kulit saya masuk kategori ini?"
+        )
         return [
+            {"label": "Bagaimana urutan pakai produk yang direkomendasikan?"},
+            {"label": category_label},
+            {"label": "Pantangan perawatan kulit apa yang perlu dihindari?"},
             {"label": "Mulai konsultasi baru", "action": "reset"},
         ]
     return []
@@ -68,6 +78,36 @@ def _state_reply(status, state):
     if status == "completed":
         return "Analisis selesai. Hasil ini hanya estimasi komputasi fuzzy, bukan persentase tingkat keparahan medis atau diagnosis."
     return "Ceritakan keluhan kulit yang ingin kamu bahas."
+
+
+def _dynamic_state_reply(status, state, user_message=""):
+    base = _state_reply(status, state)
+    if status not in {"asking_followup", "confirming_symptoms"} or not isinstance(user_message, str) or not user_message.strip():
+        return base
+    try:
+        if current_app.config.get("TESTING") and not current_app.config.get("ENABLE_DYNAMIC_PHRASING_IN_TESTS"):
+            return base
+    except RuntimeError:
+        pass
+    intro = chatbot_service.phrase_followup_intro(user_message, status, state)
+    return f"{intro}\n\n{base}" if intro else base
+
+
+def _completed_assessment_context(user_id, conversation_id, assessment):
+    context = dict(assessment) if isinstance(assessment, dict) else {}
+    product_ids = []
+    for row in reversed(repository.get_messages(user_id, conversation_id)):
+        metadata = row.get("metadata") or {}
+        if row.get("sender") == "assistant" and metadata.get("products"):
+            product_ids = [
+                product["id"] for product in metadata["products"]
+                if isinstance(product, dict) and isinstance(product.get("id"), int)
+            ]
+            if product_ids:
+                break
+    if product_ids:
+        context["recommended_products"] = chatbot_service.product_catalog_service.product_catalog.get_by_ids(product_ids)
+    return context or None
 
 
 def _reply_payload(user_id, conversation, reply, *, quick_replies=None, products=None,
@@ -246,7 +286,7 @@ def chat_endpoint():
         elif status in {"idle", "collecting_symptoms", "asking_followup", "confirming_symptoms"}:
             if action == "confirm_symptoms":
                 if state_machine.unknown_symptoms(state):
-                    reply = _state_reply("asking_followup", state)
+                    reply = _dynamic_state_reply("asking_followup", state, validated["message"])
                     status = "asking_followup"
                 else:
                     state = dict(state, confirmed=True)
@@ -257,7 +297,7 @@ def chat_endpoint():
             elif action == "correct_symptoms" and validated.get("symptom_updates"):
                 state = state_machine.apply_symptom_updates(state, validated["symptom_updates"])
                 status = state_machine.next_status("collecting_symptoms", state)
-                reply = _state_reply(status, state)
+                reply = _dynamic_state_reply(status, state, validated["message"])
                 quick_replies = _quick_replies(status, state)
                 should_save_state = True
             elif status in {"idle", "collecting_symptoms"}:
@@ -284,7 +324,7 @@ def chat_endpoint():
                         )
                     status = state_machine.next_status(status, state)
                     state["followup_queue"] = state_machine.unknown_symptoms(state)
-                    reply = _state_reply(status, state)
+                    reply = _dynamic_state_reply(status, state, validated["message"])
                     quick_replies = _quick_replies(status, state)
                     should_save_state = True
             elif status == "asking_followup":
@@ -310,7 +350,7 @@ def chat_endpoint():
                     state = state_machine.apply_symptom_updates(state, updates)
                     status = state_machine.next_status("collecting_symptoms", state)
                     state["followup_queue"] = state_machine.unknown_symptoms(state)
-                    reply = _state_reply(status, state)
+                    reply = _dynamic_state_reply(status, state, validated["message"])
                     quick_replies = _quick_replies(status, state)
                     should_save_state = True
             elif status == "confirming_symptoms":
@@ -325,7 +365,7 @@ def chat_endpoint():
                         state = state_machine.apply_symptom_updates(state, updates)
                         status = state_machine.next_status("collecting_symptoms", state)
                         state["followup_queue"] = state_machine.unknown_symptoms(state)
-                        reply = _state_reply(status, state)
+                        reply = _dynamic_state_reply(status, state, validated["message"])
                         quick_replies = _quick_replies(status, state)
                         should_save_state = True
                     else:
@@ -343,7 +383,22 @@ def chat_endpoint():
                 status = "analyzing"
                 should_save_state = True
         elif status == "completed":
-            reply = "Analisis sudah selesai. Mulai percakapan baru untuk penilaian berikutnya."
+            assessment = repository.get_latest_assessment(user.id, conversation["id"])
+            assessment_context = _completed_assessment_context(user.id, conversation["id"], assessment)
+            result = chatbot_service.process(
+                validated["message"],
+                request_id=request_key,
+                history=_persisted_history(user.id, conversation["id"], request_key),
+                conversation_id=str(conversation["id"]),
+                trace=trace,
+                assessment_context=assessment_context,
+            )
+            if isinstance(result, ProductChatResult):
+                reply, products = result.reply, result.products
+                prompt_sliders, fuzzy_detail = result.prompt_sliders, result.fuzzy_detail
+                quick_replies = result.quick_replies or []
+            else:
+                reply = result
         else:
             reply = "Percakapan sedang diproses. Silakan muat ulang dan coba lagi."
 
@@ -370,7 +425,9 @@ def chat_endpoint():
                 reply = "Analisis belum berhasil dijalankan. Jawabanmu tetap tersimpan; coba kirim skala sekali lagi."
                 logger.exception("Conversation assessment failed: request_id=%s", request_key)
         if status in {"asking_followup", "confirming_symptoms", "completed"}:
-            quick_replies = quick_replies or _quick_replies(status, state)
+            if status == "completed" and assessment is None:
+                assessment = repository.get_latest_assessment(user.id, conversation["id"])
+            quick_replies = quick_replies or _quick_replies(status, state, assessment=assessment)
         if status == "collecting_severity" and prompt_sliders is None:
             prompt_sliders = {"jerawat": 0, "iritasi": 0, "keminyakan": 0, "kekeringan": 0}
     except ValueError as exc:
