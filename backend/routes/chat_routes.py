@@ -28,15 +28,20 @@ def _quick_replies(status, state):
         unknown = state_machine.unknown_symptoms(state)
         if unknown:
             key = unknown[0]
+            label = state_machine.LABELS.get(key, key).split("/")[0]
             return [
-                {"label": "Ya", "action": "correct_symptoms", "symptom_updates": {key: {"status": "present", "severity": None}}},
-                {"label": "Tidak", "action": "correct_symptoms", "symptom_updates": {key: {"status": "absent"}}},
+                {"label": f"Ya, ada {label}", "action": "correct_symptoms", "symptom_updates": {key: {"status": "present", "severity": None}}},
+                {"label": f"Tidak ada {label}", "action": "correct_symptoms", "symptom_updates": {key: {"status": "absent"}}},
                 {"label": "Belum tahu", "action": "correct_symptoms", "symptom_updates": {key: {"status": "unknown"}}},
             ]
     if status == "confirming_symptoms":
         return [
             {"label": "Ya, lanjut", "action": "confirm_symptoms"},
             {"label": "Saya ingin mengoreksi", "action": "correct_symptoms"},
+        ]
+    if status == "completed":
+        return [
+            {"label": "Mulai konsultasi baru", "action": "reset"},
         ]
     return []
 
@@ -208,8 +213,6 @@ def chat_endpoint():
                                   assessment=repository.get_latest_assessment(user.id, conversation["id"]),
                                   message=existing, trace_id=request_key)
         return _error("Permintaan ini sudah diterima dan sedang diproses.", 409)
-
-    conversation = repository.get_conversation_owned(user.id, conversation["id"])
     old_state = conversation.get("state") or state_machine.initial_state()
     state = old_state
     status = conversation.get("status", "idle")
@@ -366,7 +369,7 @@ def chat_endpoint():
                 )
                 reply = "Analisis belum berhasil dijalankan. Jawabanmu tetap tersimpan; coba kirim skala sekali lagi."
                 logger.exception("Conversation assessment failed: request_id=%s", request_key)
-        if status in {"asking_followup", "confirming_symptoms"}:
+        if status in {"asking_followup", "confirming_symptoms", "completed"}:
             quick_replies = quick_replies or _quick_replies(status, state)
         if status == "collecting_severity" and prompt_sliders is None:
             prompt_sliders = {"jerawat": 0, "iritasi": 0, "keminyakan": 0, "kekeringan": 0}

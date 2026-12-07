@@ -24,14 +24,28 @@ def _bearer_token():
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
+_AUTH_CACHE = {}
+_AUTH_CACHE_TTL_SEC = 45.0
+
+
 def _authenticated():
+    import time
     token = _bearer_token()
     if not token:
         return None, None, _error("Token autentikasi diperlukan.", 401)
+    now = time.monotonic()
+    cache_key = (id(supabase_service.get_user_from_token), token)
+    cached = _AUTH_CACHE.get(cache_key)
+    if cached and cached[0] > now:
+        return cached[1], cached[2], None
     try:
         user, profile = supabase_service.get_user_from_token(token)
+        if len(_AUTH_CACHE) > 256:
+            _AUTH_CACHE.clear()
+        _AUTH_CACHE[cache_key] = (now + _AUTH_CACHE_TTL_SEC, user, profile)
         return user, profile, None
     except Exception:
+        _AUTH_CACHE.pop(cache_key, None)
         return None, None, _error("Sesi tidak valid atau sudah berakhir.", 401)
 
 
