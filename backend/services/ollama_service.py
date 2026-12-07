@@ -58,7 +58,7 @@ def _get_candidate_models(client):
     return list(dict.fromkeys(base + _DISCOVERED_MODELS))
 
 
-def _chat_gemini(messages, json_mode=False):
+def _chat_gemini(messages, json_mode=False, max_tokens=None, temperature=None):
     started = time.perf_counter()
     system_parts = []
     contents = []
@@ -89,10 +89,10 @@ def _chat_gemini(messages, json_mode=False):
     for model_name in candidate_models:
         is_gemma = model_name.startswith("gemma-")
         config_kwargs = {
-            "temperature": OLLAMA_TEMPERATURE,
+            "temperature": OLLAMA_TEMPERATURE if temperature is None else temperature,
             "top_p": OLLAMA_TOP_P,
             "top_k": OLLAMA_TOP_K,
-            "max_output_tokens": max(OLLAMA_NUM_PREDICT, 800),
+            "max_output_tokens": max_tokens if max_tokens is not None else max(OLLAMA_NUM_PREDICT, 800),
         }
         run_contents = list(contents)
 
@@ -149,21 +149,22 @@ def _chat_gemini(messages, json_mode=False):
     raise OllamaError(f"All Gemini fallback models failed: {last_exc}") from last_exc
 
 
-def chat(messages, json_mode=False):
+def chat(messages, json_mode=False, max_tokens=None, temperature=None):
     if GEMINI_API_KEY:
-        return _chat_gemini(messages, json_mode=json_mode)
+        return _chat_gemini(messages, json_mode=json_mode, max_tokens=max_tokens, temperature=temperature)
 
     started = time.perf_counter()
     payload = {
         "model": OLLAMA_MODEL,
         "messages": messages,
         "stream": False,
+        "keep_alive": "10m",
         "options": {
-            "temperature": OLLAMA_TEMPERATURE,
+            "temperature": OLLAMA_TEMPERATURE if temperature is None else temperature,
             "top_p": OLLAMA_TOP_P,
             "top_k": OLLAMA_TOP_K,
             "repeat_penalty": OLLAMA_REPEAT_PENALTY,
-            "num_predict": OLLAMA_NUM_PREDICT,
+            "num_predict": max_tokens if max_tokens is not None else OLLAMA_NUM_PREDICT,
             "num_ctx": OLLAMA_NUM_CTX,
         },
     }

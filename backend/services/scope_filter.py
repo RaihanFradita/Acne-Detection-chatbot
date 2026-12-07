@@ -93,8 +93,9 @@ PRODUCT_CATEGORIES = (
     "serum", "sunscreen", "tabir surya",
 )
 PRODUCT_RECOMMENDATION_CUES = (
-    "rekomendasi", "rekomendasikan", "recommend", "cocok", "suitable",
-    "paling sesuai", "paling bagus", "pilihkan", "saran produk",
+    "rekomendasi", "rekomendasikan", "direkomendasikan", "recommend", "cocok",
+    "suitable", "paling sesuai", "paling bagus", "pilihkan", "saran produk",
+    "urutan pakai", "cara pakai",
 )
 PRODUCT_SEARCH_CUES = (
     "cari", "tampilkan", "ada", "tersedia", "lihat produk", "produk apa", "daftar produk",
@@ -120,6 +121,7 @@ CONTEXT_CUES = (
     "cirinya", "cara pakainya", "cara menggunakannya", "kandungannya",
     "berikan sumbernya", "berikan sumber", "sumbernya", "referensinya",
     "kenapa bisa begitu", "kenapa begitu", "mengapa demikian",
+    "pantangan", "yang perlu dihindari", "harus dihindari",
 )
 CONTEXT_SUFFIX_PATTERN = re.compile(
     r"^(?:apa|bagaimana|gimana|kenapa|mengapa|kapan|berapa|apakah|ada)\b.*\b"
@@ -130,7 +132,7 @@ ADVICE_CUES = (
     "saran", "solusi", "mengatasinya", "mengatasi", "merawatnya", "merawat",
     "cara mengatasinya", "cara merawat", "mencegahnya", "mencegah", "tips",
     "langkah", "penanganan", "perawatan", "kandungan", "bahan aktif", "rutinitas",
-    "cara mengurangi", "cara mencegah",
+    "cara mengurangi", "cara mencegah", "pantangan", "dihindari", "hindari",
 )
 INFO_QUESTION_STARTS = (
     "apa itu", "apa pengertian", "definisi", "apa penyebab", "penyebab",
