@@ -6,6 +6,24 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _resolve_app_env(environ=None):
+    """Resolve environment with production signals first, then APP_ENV > ENVIRONMENT > FLASK_ENV."""
+    env = os.environ if environ is None else environ
+    configured = {
+        key: str(env.get(key, "")).strip().lower()
+        for key in ("APP_ENV", "ENVIRONMENT", "FLASK_ENV")
+    }
+    vercel_production = (
+        str(env.get("VERCEL", "")).strip().lower() in {"1", "true", "yes"}
+        or str(env.get("VERCEL_ENV", "")).strip().lower() == "production"
+    )
+    if vercel_production or "production" in configured.values():
+        return "production"
+    return configured["APP_ENV"] or configured["ENVIRONMENT"] or configured["FLASK_ENV"] or "development"
+
+
+APP_ENV = _resolve_app_env()
+
 FLASK_HOST = os.getenv("FLASK_HOST", "127.0.0.1")
 FLASK_PORT = int(os.getenv("FLASK_PORT", "5000"))
 FLASK_DEBUG = os.getenv("FLASK_DEBUG", "false").lower() in {"1", "true", "yes"}
@@ -25,6 +43,7 @@ HEALTH_TIMEOUT = float(os.getenv("HEALTH_TIMEOUT", "3"))
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip()
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").strip().lower()
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()

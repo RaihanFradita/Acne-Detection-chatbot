@@ -97,6 +97,10 @@ PRODUCT_RECOMMENDATION_CUES = (
     "suitable", "paling sesuai", "paling bagus", "pilihkan", "saran produk",
     "urutan pakai", "cara pakai",
 )
+PRODUCT_USAGE_CUES = (
+    "cara pakai", "urutan pakai", "cara menggunakan", "cara penggunaan",
+    "bagaimana menggunakan", "pemakaian produk", "dipakai kapan", "langkah pakai",
+)
 PRODUCT_SEARCH_CUES = (
     "cari", "tampilkan", "ada", "tersedia", "lihat produk", "produk apa", "daftar produk",
 )
@@ -161,7 +165,17 @@ PERSONAL_CUES = (
     "saya", "aku", "kulitku", "wajahku", "mukaku", "muka saya",
     "kulit saya", "wajah saya", "mengalami", "merasa", "keluhan",
 )
+PERSONAL_REFERENCE_CUES = (
+    "saya", "aku", "kulitku", "wajahku", "mukaku", "muka saya",
+    "kulit saya", "wajah saya",
+)
+PERSONAL_COMPLAINT_CUES = ("keluhan", "masalah", "bermasalah", "berkeluhan")
+SKIN_AREA_CUES = ("kulit", "wajah", "muka")
 ACNE_TERMS = ("jerawat", "bruntusan", "komedo", "pimple", "papula", "pustula", "nodul", "kista")
+VAGUE_SKIN_COMPLAINT_PHRASES = (
+    "keluhan wajah", "keluhan terkait wajah", "masalah wajah",
+    "keluhan kulit", "masalah kulit",
+)
 
 
 def _has_phrase(text, phrases):
@@ -199,10 +213,55 @@ def is_assessment_reference(text: str) -> bool:
     return _has_phrase(bs.normalisasi(text), ASSESSMENT_REFERENCE_CUES)
 
 
+def _is_personal_skin_complaint(normalized_text):
+    return (
+        _has_phrase(normalized_text, PERSONAL_REFERENCE_CUES)
+        and _has_phrase(normalized_text, PERSONAL_COMPLAINT_CUES)
+        and _has_phrase(normalized_text, SKIN_AREA_CUES)
+    )
+
+
+def is_vague_skin_complaint(text: str) -> bool:
+    """Detect general skin/face complaint utterances lacking specific symptom details."""
+    normalized = bs.normalisasi(text)
+    if not (
+        _has_phrase(normalized, VAGUE_SKIN_COMPLAINT_PHRASES)
+        or _is_personal_skin_complaint(normalized)
+    ):
+        return False
+    if _has_phrase(normalized, SYMPTOM_CUES) or _has_phrase(normalized, ACNE_TERMS):
+        return False
+    if any(normalized.startswith(start) for start in INFO_QUESTION_STARTS):
+        return False
+    if _has_phrase(normalized, ADVICE_CUES):
+        return False
+    return True
+
+
+def is_new_consultation_request(text: str) -> bool:
+    """Detect explicit requests to start a fresh skin consultation."""
+    normalized = bs.normalisasi(text)
+    return _has_phrase(
+        normalized,
+        (
+            "mulai konsultasi",
+            "konsultasi baru",
+            "mulai ulang",
+            "ulangi konsultasi",
+            "cek ulang",
+            "analisis ulang",
+            "penilaian baru",
+        ),
+    )
+
+
+def is_product_usage_question(text: str) -> bool:
+    return _has_phrase(bs.normalisasi(text), PRODUCT_USAGE_CUES)
+
+
 def _is_contextual_followup(normalized_text: str) -> bool:
-    assessment_reference = is_assessment_reference(normalized_text)
     has_context_cue = (
-        assessment_reference
+        is_assessment_reference(normalized_text)
         or _has_phrase(normalized_text, CONTEXT_CUES)
         or CONTEXT_SUFFIX_PATTERN.search(normalized_text)
         or (
@@ -220,8 +279,9 @@ def _is_contextual_followup(normalized_text: str) -> bool:
         + tuple(PRODUCT_CATEGORIES)
     )
     has_explicit_topic = _has_phrase(normalized_text, explicit_topic_cues)
-    has_deictic_reference = assessment_reference or _has_phrase(normalized_text, ("itu", "tersebut", "tadi", "sebelumnya"))
+    has_deictic_reference = _has_phrase(normalized_text, ("itu", "tersebut", "tadi", "sebelumnya"))
     return not has_explicit_topic or has_deictic_reference
+
 
 def keyword_score(text):
     normalized = bs.normalisasi(text)
@@ -244,6 +304,25 @@ def classify_intent(text, has_product_context=False):
     has_product_marker = _has_phrase(normalized, PRODUCT_MARKERS)
     has_product_category = _has_phrase(normalized, PRODUCT_CATEGORIES)
     has_product_request = has_product_marker or has_product_category
+    has_personal_symptom = (
+        _has_phrase(normalized, PERSONAL_REFERENCE_CUES)
+        and _has_phrase(normalized, SYMPTOM_CUES)
+    )
+    explicit_catalog_request = (
+        _has_phrase(normalized, PRODUCT_SEARCH_CUES)
+        or _has_phrase(
+            normalized,
+            tuple(cue for cue in PRODUCT_RECOMMENDATION_CUES if cue not in PRODUCT_USAGE_CUES),
+        )
+        or _has_phrase(normalized, ("cocok untuk", "untuk kulit", "saran"))
+        or "beli" in normalized
+    )
+    if has_personal_symptom and not explicit_catalog_request:
+        return "skin_analysis"
+
+    if is_product_usage_question(text):
+        return "skincare_advice"
+
     is_comparison = _has_phrase(normalized, PRODUCT_COMPARISON_CUES)
 
     if is_comparison and (has_product_request or has_product_context):
@@ -276,7 +355,11 @@ def classify_intent(text, has_product_context=False):
 
         has_symptom = _has_phrase(normalized, SYMPTOM_CUES)
         has_personal_acne = has_personal and _has_phrase(normalized, ACNE_TERMS)
-        if has_symptom or has_personal_acne or _has_phrase(
+        has_personal_complaint = (
+            (has_personal and _has_phrase(normalized, VAGUE_SKIN_COMPLAINT_PHRASES))
+            or _is_personal_skin_complaint(normalized)
+        )
+        if has_symptom or has_personal_acne or has_personal_complaint or _has_phrase(
             normalized,
             (
                 "analisis kondisi", "analisis kulit", "nilai kondisi",
@@ -330,7 +413,7 @@ def classify_contextual_intent(text, context, has_product_context=False):
     if explicit in {
         "unsafe_medical_request", "safety_redirect", "application_help",
         "source_request", "product_recommendation", "product_search",
-        "product_comparison", "skin_analysis", "skin_information",
+        "product_comparison", "skin_analysis", "skin_information", "skincare_advice",
     }:
         return explicit
 

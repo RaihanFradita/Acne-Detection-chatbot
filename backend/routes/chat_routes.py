@@ -12,7 +12,7 @@ from services import chatbot_service, conversation_repository as repository, sup
 from services.conversation_repository import ConversationConflict, ConversationNotFound
 from services import conversation_state_machine as state_machine
 from services.ollama_service import OllamaError
-from utils.logger import PipelineTrace
+from utils.logger import PipelineTrace, exception_status_code, sanitize_log_text
 
 logger = logging.getLogger(__name__)
 chat_blueprint = Blueprint("chat", __name__)
@@ -121,13 +121,32 @@ def _completed_assessment_context(user_id, conversation_id, assessment):
 
 
 def _reply_payload(user_id, conversation, reply, *, quick_replies=None, products=None,
-                   prompt_sliders=None, fuzzy_detail=None, assessment=None, message=None, trace_id=None):
+                   prompt_sliders=None, fuzzy_detail=None, assessment=None, message=None, trace_id=None,
+                   is_fallback=False, fallback_reason=None):
     return jsonify(chat_response(
         True, reply, products=products, trace_id=trace_id,
         prompt_sliders=prompt_sliders, fuzzy_detail=fuzzy_detail,
         quick_replies=quick_replies, conversation=_conversation_view(conversation),
-        message=message, assessment=assessment,
+        message=message, assessment=assessment, is_fallback=is_fallback,
+        fallback_reason=fallback_reason,
     ))
+
+
+def _fallback_metadata(result, trace):
+    result_reason = result.fallback_reason if isinstance(result, ProductChatResult) else None
+    trace_reason = trace.fallback_reason
+    if result_reason and trace_reason and result_reason != trace_reason:
+        raise RuntimeError("Product result and pipeline fallback reasons do not match")
+    if isinstance(result, ProductChatResult) and result.is_fallback and not result_reason:
+        raise RuntimeError("Product fallback result is missing fallback_reason")
+
+    reason = trace_reason or result_reason
+    if reason:
+        trace.fallback_reason = reason
+        if isinstance(result, ProductChatResult):
+            result.fallback_reason = reason
+            result.is_fallback = True
+    return trace.is_fallback, reason
 
 
 def _existing_turn(user_id, conversation_id, client_request_id):
@@ -139,9 +158,19 @@ def _existing_turn(user_id, conversation_id, client_request_id):
 
 
 def _persisted_history(user_id, conversation_id, current_request_id):
-    """Build trusted bounded context from this owned server-side transcript."""
-    prior = [row for row in repository.get_messages(user_id, conversation_id)
-             if row.get("client_request_id") != current_request_id]
+    """Build trusted bounded context from this owned server-side transcript, excluding fallback turns."""
+    rows = repository.get_messages(user_id, conversation_id)
+    fallback_request_ids = {
+        (row.get("metadata") or {}).get("turn_request_id")
+        for row in rows
+        if row.get("sender") == "assistant" and (row.get("metadata") or {}).get("is_fallback")
+    }
+    prior = [
+        row for row in rows
+        if row.get("client_request_id") != current_request_id
+        and not (row.get("metadata") or {}).get("is_fallback")
+        and row.get("client_request_id") not in fallback_request_ids
+    ]
     result = []
     for row in prior[-6:]:
         metadata = row.get("metadata") or {}
@@ -236,7 +265,7 @@ def chat_endpoint():
         return auth_error
     validated, error = validate_chat_request(request.get_json(silent=True))
     if error:
-        return jsonify(chat_response(False, error, is_fallback=True)), 400
+        return jsonify(chat_response(False, error, is_fallback=True, fallback_reason="invalid_request")), 400
 
     conversation_id = validated.get("conversation_id")
     try:
@@ -261,7 +290,9 @@ def chat_endpoint():
                                   prompt_sliders=metadata.get("prompt_sliders"),
                                   fuzzy_detail=metadata.get("fuzzy_detail"),
                                   assessment=repository.get_latest_assessment(user.id, conversation["id"]),
-                                  message=existing, trace_id=request_key)
+                                  message=existing, trace_id=request_key,
+                                  is_fallback=bool(metadata.get("is_fallback")),
+                                  fallback_reason=metadata.get("fallback_reason"))
         return _error("Permintaan ini sudah diterima dan sedang diproses.", 409)
     old_state = conversation.get("state") or state_machine.initial_state()
     state = old_state
@@ -270,12 +301,13 @@ def chat_endpoint():
     trace.set_message(validated["message"])
     reply = ""
     quick_replies = []
-    suppress_quick_replies = False
     products = None
     prompt_sliders = None
     fuzzy_detail = None
     assessment = None
     should_save_state = False
+    is_fallback = False
+    fallback_reason = None
 
     action = validated.get("action")
     try:
@@ -325,6 +357,7 @@ def chat_endpoint():
                         prompt_sliders, fuzzy_detail, quick_replies = result.prompt_sliders, result.fuzzy_detail, result.quick_replies or []
                     else:
                         reply = result
+                    is_fallback, fallback_reason = _fallback_metadata(result, trace)
                 else:
                     extracted = chatbot_service.symptom_extraction.extract(validated["message"])
                     state = state_machine.extract_candidates(state, extracted)
@@ -348,7 +381,7 @@ def chat_endpoint():
                         validated["message"],
                         request_id=request_key,
                         history=_persisted_history(user.id, conversation["id"], request_key),
-                        conversation_id=str(conversation["id"]),
+                        conversation_id=conversation["id"],
                         trace=trace,
                     )
                     if isinstance(result, ProductChatResult):
@@ -358,11 +391,10 @@ def chat_endpoint():
                         fuzzy_detail = result.fuzzy_detail
                     else:
                         reply = result
+                    is_fallback, fallback_reason = _fallback_metadata(result, trace)
                     if not safety_intent:
                         reply = f"{reply}\n\n{_state_reply(status, state)}"
-                        quick_replies = _quick_replies(status, state)
-                    else:
-                        suppress_quick_replies = True
+                    quick_replies = _quick_replies(status, state)
                 elif updates:
                     state = state_machine.apply_symptom_updates(state, updates)
                     status = state_machine.next_status("collecting_symptoms", state)
@@ -435,6 +467,7 @@ def chat_endpoint():
                 conversation_id=str(conversation["id"]),
                 trace=trace,
                 assessment_context=assessment_context,
+                is_completed=True,
             )
             if isinstance(result, ProductChatResult):
                 reply, products = result.reply, result.products
@@ -442,6 +475,7 @@ def chat_endpoint():
                 quick_replies = result.quick_replies or []
             else:
                 reply = result
+            is_fallback, fallback_reason = _fallback_metadata(result, trace)
         else:
             reply = "Percakapan sedang diproses. Silakan muat ulang dan coba lagi."
 
@@ -466,12 +500,16 @@ def chat_endpoint():
                     user.id, conversation["id"], conversation["state_version"], status, state,
                 )
                 reply = "Analisis belum berhasil dijalankan. Jawabanmu tetap tersimpan; coba kirim skala sekali lagi."
-                logger.exception("Conversation assessment failed: request_id=%s", request_key)
+                logger.error(
+                    "Conversation assessment failed: request_id=%s error_type=%s status_code=%s",
+                    sanitize_log_text(request_key, max_len=120),
+                    type(exc).__name__,
+                    exception_status_code(exc) or "unknown",
+                )
         if status in {"asking_followup", "confirming_symptoms", "completed"}:
             if status == "completed" and assessment is None:
                 assessment = repository.get_latest_assessment(user.id, conversation["id"])
-            if not suppress_quick_replies:
-                quick_replies = quick_replies or _quick_replies(status, state, assessment=assessment)
+            quick_replies = quick_replies or _quick_replies(status, state, assessment=assessment)
         if status == "collecting_severity" and prompt_sliders is None:
             prompt_sliders = {"jerawat": 0, "iritasi": 0, "keminyakan": 0, "kekeringan": 0}
     except ValueError as exc:
@@ -483,23 +521,46 @@ def chat_endpoint():
         return _error("Percakapan berubah karena permintaan lain. Muat ulang lalu coba lagi.", 409)
     except ConversationNotFound:
         return _error("Percakapan tidak ditemukan.", 404)
-    except OllamaError:
+    except OllamaError as exc:
+        logger.warning(
+            "LLM provider unavailable: request_id=%s status=%s error_type=%s",
+            sanitize_log_text(request_key, max_len=120), status, type(exc).__name__,
+        )
+        trace.fallback_reason = "llm_provider_unavailable"
+        is_fallback, fallback_reason = _fallback_metadata(None, trace)
         reply = "Layanan jawaban sedang tidak tersedia. Coba lagi sebentar."
-    except Exception:
-        logger.exception("Chat request failed: request_id=%s", request_key)
+        if status == "completed" and assessment is None:
+            assessment = repository.get_latest_assessment(user.id, conversation["id"])
+        quick_replies = _quick_replies(status, state, assessment=assessment)
+    except Exception as exc:
+        logger.error(
+            "Chat request failed: request_id=%s error_type=%s status_code=%s",
+            sanitize_log_text(request_key, max_len=120),
+            type(exc).__name__,
+            exception_status_code(exc) or "unknown",
+        )
         return _error("Pesan belum dapat diproses. Coba lagi.", 500)
 
     conversation = repository.get_conversation_owned(user.id, conversation["id"])
     serialized_products = [product.model_dump(mode="json") for product in products or []]
+    assistant_metadata = {
+        "turn_request_id": request_key,
+        "quick_replies": quick_replies,
+        "products": serialized_products,
+        "prompt_sliders": prompt_sliders,
+        "fuzzy_detail": fuzzy_detail,
+        "is_fallback": is_fallback,
+    }
+    if fallback_reason:
+        assistant_metadata["fallback_reason"] = fallback_reason
     assistant_message, _ = repository.append_message_idempotent(
         user.id, conversation["id"], "assistant", reply,
-        metadata={"turn_request_id": request_key, "quick_replies": quick_replies,
-                  "products": serialized_products, "prompt_sliders": prompt_sliders,
-                  "fuzzy_detail": fuzzy_detail},
+        metadata=assistant_metadata,
         client_request_id=f"{request_key}:assistant",
     )
     trace.emit(logger)
     return _reply_payload(user.id, conversation, reply, quick_replies=quick_replies,
                           products=products if products is not None else None,
                           prompt_sliders=prompt_sliders, fuzzy_detail=fuzzy_detail,
-                          assessment=assessment, message=assistant_message, trace_id=request_key)
+                          assessment=assessment, message=assistant_message, trace_id=request_key,
+                          is_fallback=is_fallback, fallback_reason=fallback_reason)
