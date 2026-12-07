@@ -168,16 +168,60 @@ def _has_phrase(text, phrases):
     return any(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text) for phrase in phrases)
 
 
-def _is_contextual_followup(normalized_text: str) -> bool:
-    if _has_phrase(normalized_text, CONTEXT_CUES):
-        return True
-    if CONTEXT_SUFFIX_PATTERN.search(normalized_text):
-        return True
-    words = normalized_text.split()
-    if len(words) <= 4 and any(w.endswith("nya") for w in words):
-        return True
-    return False
+ASSESSMENT_REFERENCE_CUES = (
+    "kondisi kulit saya",
+    "kondisi kulitku",
+    "kondisi wajah saya",
+    "kondisi wajahku",
+    "hasil analisis saya",
+    "hasil analisis kulit saya",
+    "hasil analisis kulitku",
+    "hasil analisisku",
+    "hasil asesmen saya",
+    "hasil asesmen kulit saya",
+    "hasil asesmen kulitku",
+    "hasil asesmenku",
+    "hasil assessment saya",
+    "hasil assessment kulit saya",
+    "hasil assessment kulitku",
+    "hasil assessmentku",
+    "hasil konsultasi saya",
+    "hasil konsultasi kulit saya",
+    "hasil konsultasi kulitku",
+    "hasil konsultasiku",
+    "hasil penilaian saya",
+    "hasil penilaian kulit saya",
+    "hasil penilaianku",
+)
 
+
+def is_assessment_reference(text: str) -> bool:
+    return _has_phrase(bs.normalisasi(text), ASSESSMENT_REFERENCE_CUES)
+
+
+def _is_contextual_followup(normalized_text: str) -> bool:
+    assessment_reference = is_assessment_reference(normalized_text)
+    has_context_cue = (
+        assessment_reference
+        or _has_phrase(normalized_text, CONTEXT_CUES)
+        or CONTEXT_SUFFIX_PATTERN.search(normalized_text)
+        or (
+            len(normalized_text.split()) <= 4
+            and any(word.endswith("nya") for word in normalized_text.split())
+        )
+    )
+    if not has_context_cue:
+        return False
+
+    explicit_topic_cues = (
+        tuple(KEYWORD_SKINCARE)
+        + tuple(SYMPTOM_CUES)
+        + tuple(ACNE_TERMS)
+        + tuple(PRODUCT_CATEGORIES)
+    )
+    has_explicit_topic = _has_phrase(normalized_text, explicit_topic_cues)
+    has_deictic_reference = assessment_reference or _has_phrase(normalized_text, ("itu", "tersebut", "tadi", "sebelumnya"))
+    return not has_explicit_topic or has_deictic_reference
 
 def keyword_score(text):
     normalized = bs.normalisasi(text)

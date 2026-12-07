@@ -17,6 +17,16 @@ from utils.logger import PipelineTrace
 logger = logging.getLogger(__name__)
 chat_blueprint = Blueprint("chat", __name__)
 _STATE_TO_INTERNAL = {"acne": "jerawat", "redness": "iritasi", "oiliness": "keminyakan", "dryness": "kekeringan"}
+_FOLLOWUP_SAFETY_INTENTS = {"unsafe_medical_request", "safety_redirect"}
+_FOLLOWUP_SIDE_QUESTION_INTENTS = {
+    "skin_information",
+    "skincare_advice",
+    "general_skincare",
+    "source_request",
+    "product_recommendation",
+    "product_search",
+    "product_comparison",
+}
 
 
 def _conversation_view(row):
@@ -260,6 +270,7 @@ def chat_endpoint():
     trace.set_message(validated["message"])
     reply = ""
     quick_replies = []
+    suppress_quick_replies = False
     products = None
     prompt_sliders = None
     fuzzy_detail = None
@@ -329,7 +340,37 @@ def chat_endpoint():
                     should_save_state = True
             elif status == "asking_followup":
                 updates = validated.get("symptom_updates") if action == "correct_symptoms" else None
-                if not updates:
+                followup_intent = chatbot_service.scope_filter.classify_intent(validated["message"])
+                safety_intent = followup_intent in _FOLLOWUP_SAFETY_INTENTS
+                side_question = not updates and followup_intent in _FOLLOWUP_SIDE_QUESTION_INTENTS
+                if safety_intent or side_question:
+                    result = chatbot_service.process(
+                        validated["message"],
+                        request_id=request_key,
+                        history=_persisted_history(user.id, conversation["id"], request_key),
+                        conversation_id=str(conversation["id"]),
+                        trace=trace,
+                    )
+                    if isinstance(result, ProductChatResult):
+                        reply = result.reply
+                        products = result.products or []
+                        prompt_sliders = result.prompt_sliders
+                        fuzzy_detail = result.fuzzy_detail
+                    else:
+                        reply = result
+                    if not safety_intent:
+                        reply = f"{reply}\n\n{_state_reply(status, state)}"
+                        quick_replies = _quick_replies(status, state)
+                    else:
+                        suppress_quick_replies = True
+                elif updates:
+                    state = state_machine.apply_symptom_updates(state, updates)
+                    status = state_machine.next_status("collecting_symptoms", state)
+                    state["followup_queue"] = state_machine.unknown_symptoms(state)
+                    reply = _dynamic_state_reply(status, state, validated["message"])
+                    quick_replies = _quick_replies(status, state)
+                    should_save_state = True
+                else:
                     extracted = chatbot_service.symptom_extraction.extract(validated["message"])
                     pending = (state.get("followup_queue") or state_machine.unknown_symptoms(state))
                     pending_key = pending[0] if pending else None
@@ -339,20 +380,22 @@ def chat_endpoint():
                             updates = {pending_key: {"status": "present", "severity": None}}
                         elif normalized in {"tidak", "nggak", "enggak", "tidak ada"}:
                             updates = {pending_key: {"status": "absent"}}
+                        elif normalized in {"belum tahu", "tidak tahu", "nggak tahu"}:
+                            updates = {pending_key: {"status": "unknown"}}
                     if not updates:
                         updates = {key: {"status": "absent" if extracted[_STATE_TO_INTERNAL[key]] == 0 else "present",
                                          "severity": min(5, max(1, round(extracted[_STATE_TO_INTERNAL[key]] / 2))) if extracted[_STATE_TO_INTERNAL[key]] else None}
                                    for key in state_machine.SYMPTOMS if extracted[_STATE_TO_INTERNAL[key]] is not None}
-                if not updates:
-                    reply = "Aku belum menangkap jawaban yang jelas. Pilih Ya, Tidak, atau Belum tahu, atau jelaskan gejalanya dengan kata-kata sendiri."
-                    quick_replies = _quick_replies(status, state)
-                else:
-                    state = state_machine.apply_symptom_updates(state, updates)
-                    status = state_machine.next_status("collecting_symptoms", state)
-                    state["followup_queue"] = state_machine.unknown_symptoms(state)
-                    reply = _dynamic_state_reply(status, state, validated["message"])
-                    quick_replies = _quick_replies(status, state)
-                    should_save_state = True
+                    if not updates:
+                        reply = "Aku belum menangkap jawaban yang jelas. Pilih Ya, Tidak, atau Belum tahu, atau jelaskan gejalanya dengan kata-kata sendiri."
+                        quick_replies = _quick_replies(status, state)
+                    else:
+                        state = state_machine.apply_symptom_updates(state, updates)
+                        status = state_machine.next_status("collecting_symptoms", state)
+                        state["followup_queue"] = state_machine.unknown_symptoms(state)
+                        reply = _dynamic_state_reply(status, state, validated["message"])
+                        quick_replies = _quick_replies(status, state)
+                        should_save_state = True
             elif status == "confirming_symptoms":
                 if action == "correct_symptoms" or not action:
                     extracted = chatbot_service.symptom_extraction.extract(validated["message"])
@@ -427,7 +470,8 @@ def chat_endpoint():
         if status in {"asking_followup", "confirming_symptoms", "completed"}:
             if status == "completed" and assessment is None:
                 assessment = repository.get_latest_assessment(user.id, conversation["id"])
-            quick_replies = quick_replies or _quick_replies(status, state, assessment=assessment)
+            if not suppress_quick_replies:
+                quick_replies = quick_replies or _quick_replies(status, state, assessment=assessment)
         if status == "collecting_severity" and prompt_sliders is None:
             prompt_sliders = {"jerawat": 0, "iritasi": 0, "keminyakan": 0, "kekeringan": 0}
     except ValueError as exc:

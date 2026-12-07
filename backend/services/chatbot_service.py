@@ -184,6 +184,12 @@ def _assessment_summary_text(assessment_context):
     return "; ".join(parts)
 
 
+def _relevant_assessment_summary(text, assessment_context):
+    if not scope_filter.is_assessment_reference(text):
+        return ""
+    return _assessment_summary_text(assessment_context)
+
+
 def _answer_assessment_explanation(assessment_context):
     category = assessment_context.get("result_category") or (assessment_context.get("fuzzy_breakdown") or {}).get("tingkat_masalah") or "terhitung"
     score = assessment_context.get("result_score")
@@ -240,10 +246,9 @@ def process(text, request_id=None, history=None, conversation_id=None, trace=Non
             ]
 
     context = scope_filter.resolve_context(text, history)
-    if not context and isinstance(assessment_context, dict):
-        assessment_summary = _assessment_summary_text(assessment_context)
-        if assessment_summary and scope_filter._is_contextual_followup(normalizer.normalisasi(text)):
-            context = assessment_summary
+    assessment_summary = _relevant_assessment_summary(text, assessment_context)
+    if not context and assessment_summary:
+        context = assessment_summary
 
     intent = scope_filter.classify_contextual_intent(
         text, context, has_product_context=bool(previous_products)
@@ -393,13 +398,6 @@ def _history_messages(history):
     ]
 
 
-def _history_user_query(history):
-    return " ".join(item["content"] for item in (history or [])[-6:]
-                    if not item.get("is_fallback")
-                    and item.get("role") == "user"
-                    and isinstance(item.get("content"), str))
-
-
 def _previous_products(history):
     for item in reversed(history or []):
         if item.get("role") == "assistant" and item.get("product_ids"):
@@ -468,7 +466,7 @@ def _answer_product_request(text, intent, previous_products, context=None, trace
 
 
 def _answer_source_request(text, history=None, context=None, trace=None):
-    query = f"{context or _history_user_query(history)} {text}".strip()
+    query = f"{context} {text}".strip() if context else text
     documents = retrieval_service.retrieve(query)
     if trace:
         trace.retrieved_docs = [doc.document_id for doc in documents]
@@ -482,10 +480,13 @@ def _answer_source_request(text, history=None, context=None, trace=None):
 
 
 def _answer_educational_question(text, request_id=None, history=None, context=None, intent=None, trace=None, assessment_context=None):
-    assessment_summary = _assessment_summary_text(assessment_context)
+    assessment_summary = _relevant_assessment_summary(text, assessment_context)
+    assessment_relevant = bool(assessment_summary)
     dominant_key = ((assessment_context or {}).get("fuzzy_breakdown") or {}).get("gejala_dominan")
-    dominant_hint = SYMPTOM_LABELS.get(dominant_key, "") if dominant_key else ""
-    query = f"{context or _history_user_query(history)} {dominant_hint} {text}".strip()
+    dominant_hint = SYMPTOM_LABELS.get(dominant_key, "") if assessment_relevant and dominant_key else ""
+    if dominant_hint and dominant_hint in (context or ""):
+        dominant_hint = ""
+    query = " ".join(part for part in (context, dominant_hint, text) if part)
     documents = retrieval_service.retrieve(query)
     if trace:
         trace.retrieved_docs = [doc.document_id for doc in documents]
@@ -501,7 +502,7 @@ def _answer_educational_question(text, request_id=None, history=None, context=No
     )
     assessment_note = (
         f"\nTRUSTED ASSESSMENT CONTEXT: {assessment_summary}"
-        if assessment_summary else ""
+        if assessment_relevant else ""
     )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
