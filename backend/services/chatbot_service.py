@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 
 from pydantic import ValidationError
 
@@ -104,13 +105,151 @@ def _run_slider_mamdani(sliders, text="", trace=None):
     )
 
 
-def process(text, request_id=None, history=None, conversation_id=None, trace=None, sliders=None, interactive=False):
+_UNSAFE_PHRASING_PATTERN = re.compile(
+    r"(?:https?://|\b(?:diagnosis|diagnosa|dosis|resep|antibiotik|steroid|isotretinoin|tretinoin|obat\s+keras)\b)",
+    re.IGNORECASE,
+)
+_SKINCARE_CATEGORY_ORDER = {"Cleanser": 1, "Serum": 2, "Moisturizer": 3, "Sunscreen": 4}
+_CATEGORY_USAGE_NOTES = {
+    "Cleanser": "Langkah 1 (Pagi & Malam): Bersihkan wajah dengan lembut tanpa menggosok.",
+    "Serum": "Langkah 2 (Pagi/Malam): Aplikasikan tipis setelah wajah bersih dan kering.",
+    "Moisturizer": "Langkah 3 (Pagi & Malam): Kunci kelembapan dan jaga skin barrier.",
+    "Sunscreen": "Langkah 4 (Pagi/Siang): Gunakan sebagai langkah terakhir rutinitas pagi untuk proteksi UV.",
+}
+
+
+def phrase_followup_intro(user_message, status, state):
+    """Generate a short 1-2 sentence empathetic intro for guided turns; returns '' on fallback."""
+    if not isinstance(user_message, str) or not user_message.strip():
+        return ""
+    if status not in {"asking_followup", "confirming_symptoms"}:
+        return ""
+    symptoms = (state or {}).get("symptoms") or {}
+    present = [key for key, item in symptoms.items() if isinstance(item, dict) and item.get("status") == "present"]
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Kamu adalah asisten konsultasi skincare Rijema Dira yang ramah dan empatik. "
+                "Tulis HANYA 1-2 kalimat pengantar singkat (maksimal 35 kata) dalam Bahasa Indonesia "
+                "untuk merespons keluhan terakhir pengguna dengan empati. "
+                "JANGAN membuat diagnosis, JANGAN menyebut obat/dosis/URL, dan JANGAN mengajukan pertanyaan gejala baru "
+                "karena pertanyaan lanjutan sudah ditambahkan sistem."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Keluhan terakhir pengguna: {user_message.strip()[:250]}\n"
+                f"Tahap saat ini: {status}\n"
+                f"Gejala tercatat ada: {', '.join(present) if present else 'belum ada'}"
+            ),
+        },
+    ]
+    try:
+        intro = chat(messages, json_mode=False, max_tokens=85, temperature=0.4).strip()
+    except Exception as exc:
+        logger.warning("Dynamic phrasing fallback (%s)", type(exc).__name__)
+        return ""
+    if not intro or len(intro) > 280 or _UNSAFE_PHRASING_PATTERN.search(intro):
+        return ""
+    return intro
+
+
+def _assessment_summary_text(assessment_context):
+    if not isinstance(assessment_context, dict):
+        return ""
+    category = assessment_context.get("result_category") or (assessment_context.get("fuzzy_breakdown") or {}).get("tingkat_masalah")
+    score = assessment_context.get("result_score")
+    if score is None:
+        score = (assessment_context.get("fuzzy_breakdown") or {}).get("skor_centroid")
+    breakdown = assessment_context.get("fuzzy_breakdown") or {}
+    dominant = breakdown.get("gejala_dominan")
+    confirmed = assessment_context.get("confirmed_inputs") or {}
+    parts = []
+    if category:
+        parts.append(f"kategori {category}")
+    if score is not None:
+        parts.append(f"skor centroid {score}/100")
+    if dominant:
+        parts.append(f"gejala dominan {SYMPTOM_LABELS.get(dominant, dominant)}")
+    if isinstance(confirmed, dict) and confirmed:
+        active = [
+            f"{key} ({val}/5)"
+            for key, val in confirmed.items()
+            if isinstance(val, (int, float)) and val > 0
+        ]
+        if active:
+            parts.append("input terkonfirmasi: " + ", ".join(active))
+    return "; ".join(parts)
+
+
+def _relevant_assessment_summary(text, assessment_context):
+    if not scope_filter.is_assessment_reference(text):
+        return ""
+    return _assessment_summary_text(assessment_context)
+
+
+def _answer_assessment_explanation(assessment_context):
+    category = assessment_context.get("result_category") or (assessment_context.get("fuzzy_breakdown") or {}).get("tingkat_masalah") or "terhitung"
+    score = assessment_context.get("result_score")
+    breakdown = assessment_context.get("fuzzy_breakdown") or {}
+    if score is None:
+        score = breakdown.get("skor_centroid", 0)
+    dominant = breakdown.get("gejala_dominan") or "jerawat"
+    dominant_label = SYMPTOM_LABELS.get(dominant, dominant)
+    confirmed = assessment_context.get("confirmed_inputs") or {}
+    input_summary = ", ".join(
+        f"{key}: {val}/5" for key, val in confirmed.items()
+        if isinstance(val, (int, float))
+    ) or "sesuai skala yang kamu kirim"
+    rules = breakdown.get("aturan_aktif") or []
+    rule_note = ""
+    if rules and isinstance(rules, list):
+        top_rule = rules[0].get("rule") if isinstance(rules[0], dict) else None
+        if top_rule:
+            rule_note = f"\n• Aturan fuzzy paling dominan: {top_rule}"
+    return (
+        f"Hasil analisismu masuk kategori **{str(category).upper()}** (skor Centroid **{score}/100**) "
+        f"berdasarkan kombinasi skala keluhan yang kamu konfirmasi ({input_summary}), dengan gejala paling menonjol "
+        f"pada **{dominant_label}**.{rule_note}\n\n"
+        f"Fokus perawatan utama: {inference.KNOWLEDGE['REKOMENDASI'].get(dominant, 'jaga kebersihan dan kelembapan kulit dengan lembut')}.\n\n"
+        "Catatan: Skor ini adalah hasil komputasi Fuzzy Mamdani untuk edukasi, bukan persentase keparahan klinis dan bukan diagnosis medis."
+    )
+
+
+def _answer_product_usage_order(products):
+    ordered = sorted(
+        products,
+        key=lambda p: (_SKINCARE_CATEGORY_ORDER.get(p.category, 99), p.id),
+    )
+    lines = ["Berdasarkan produk katalog Rijema Dira yang direkomendasikan, berikut urutan pemakaian umumnya:"]
+    for idx, product in enumerate(ordered, 1):
+        note = _CATEGORY_USAGE_NOTES.get(product.category, "Gunakan sesuai petunjuk pada kemasan.")
+        lines.append(f"{idx}. **{product.name}** ({product.category}) — {note}")
+    lines.append("\nPerkenalkan produk baru satu per satu secara bertahap dan hentikan pemakaian jika muncul iritasi.")
+    return ProductChatResult(reply="\n".join(lines), products=ordered)
+
+
+def process(text, request_id=None, history=None, conversation_id=None, trace=None, sliders=None, interactive=False, assessment_context=None):
     history = history or []
     if sliders is not None:
         return _run_slider_mamdani(sliders, text=text, trace=trace)
 
     previous_products = _previous_products(history)
+    if not previous_products and isinstance(assessment_context, dict):
+        recommended_products = assessment_context.get("recommended_products") or []
+        if recommended_products:
+            previous_products = [
+                product for product in recommended_products
+                if hasattr(product, "id") and hasattr(product, "category")
+            ]
+
     context = scope_filter.resolve_context(text, history)
+    assessment_summary = _relevant_assessment_summary(text, assessment_context)
+    if not context and assessment_summary:
+        context = assessment_summary
+
     intent = scope_filter.classify_contextual_intent(
         text, context, has_product_context=bool(previous_products)
     )
@@ -144,13 +283,30 @@ def process(text, request_id=None, history=None, conversation_id=None, trace=Non
         return ("Aplikasi ini memakai gejala yang kamu tulis dan aturan Fuzzy Mamdani untuk estimasi edukatif. "
                 "Pertanyaan umum dijawab dari dokumen sumber yang tersedia. Chatbot tidak menganalisis foto "
                 "dan bukan alat diagnosis.")
+
+    normalized_text = normalizer.normalisasi(text)
+    if isinstance(assessment_context, dict):
+        if (
+            previous_products
+            and intent in {"product_recommendation", "product_search", "general_skincare", "skincare_advice"}
+            and any(cue in normalized_text for cue in ("urutan", "cara pakai", "pemakaian", "dipakai kapan", "langkah pakai"))
+        ):
+            if trace:
+                trace.retrieved_products = [f"{p.id}:{p.name}" for p in previous_products]
+            return _answer_product_usage_order(previous_products)
+
+        if any(cue in normalized_text for cue in ("kategori", "skor", "centroid", "hasil analisis", "kenapa kondisi", "kenapa masuk")):
+            return _answer_assessment_explanation(assessment_context)
+
     if intent in {"product_recommendation", "product_search", "product_comparison"}:
         return _answer_product_request(text, intent, previous_products, context=context, trace=trace)
     if intent == "source_request":
         return _answer_source_request(text, history, context, trace=trace)
 
     if intent != "skin_analysis":
-        return _answer_educational_question(text, request_id, history, context, intent, trace=trace)
+        return _answer_educational_question(
+            text, request_id, history, context, intent, trace=trace, assessment_context=assessment_context,
+        )
 
     symptoms = symptom_extraction.extract(text)
     if trace:
@@ -242,13 +398,6 @@ def _history_messages(history):
     ]
 
 
-def _history_user_query(history):
-    return " ".join(item["content"] for item in (history or [])[-6:]
-                    if not item.get("is_fallback")
-                    and item.get("role") == "user"
-                    and isinstance(item.get("content"), str))
-
-
 def _previous_products(history):
     for item in reversed(history or []):
         if item.get("role") == "assistant" and item.get("product_ids"):
@@ -317,7 +466,7 @@ def _answer_product_request(text, intent, previous_products, context=None, trace
 
 
 def _answer_source_request(text, history=None, context=None, trace=None):
-    query = f"{context or _history_user_query(history)} {text}".strip()
+    query = f"{context} {text}".strip() if context else text
     documents = retrieval_service.retrieve(query)
     if trace:
         trace.retrieved_docs = [doc.document_id for doc in documents]
@@ -330,8 +479,14 @@ def _answer_source_request(text, history=None, context=None, trace=None):
     return "\n".join(lines)
 
 
-def _answer_educational_question(text, request_id=None, history=None, context=None, intent=None, trace=None):
-    query = f"{context or _history_user_query(history)} {text}".strip()
+def _answer_educational_question(text, request_id=None, history=None, context=None, intent=None, trace=None, assessment_context=None):
+    assessment_summary = _relevant_assessment_summary(text, assessment_context)
+    assessment_relevant = bool(assessment_summary)
+    dominant_key = ((assessment_context or {}).get("fuzzy_breakdown") or {}).get("gejala_dominan")
+    dominant_hint = SYMPTOM_LABELS.get(dominant_key, "") if assessment_relevant and dominant_key else ""
+    if dominant_hint and dominant_hint in (context or ""):
+        dominant_hint = ""
+    query = " ".join(part for part in (context, dominant_hint, text) if part)
     documents = retrieval_service.retrieve(query)
     if trace:
         trace.retrieved_docs = [doc.document_id for doc in documents]
@@ -345,9 +500,13 @@ def _answer_educational_question(text, request_id=None, history=None, context=No
     evidence = "\n\n".join(
         f"[{doc.document_id}] {doc.title}: {doc.content}" for doc in documents
     )
+    assessment_note = (
+        f"\nTRUSTED ASSESSMENT CONTEXT: {assessment_summary}"
+        if assessment_relevant else ""
+    )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": f"CURRENT TOPIC (from prior user message): {context or 'not established'}\nRESOLVED INTENT: {intent or 'general_skincare'}\nPrior assistant messages are unverified conversation only, never medical evidence."},
+        {"role": "system", "content": f"CURRENT TOPIC (from prior user message): {context or 'not established'}\nRESOLVED INTENT: {intent or 'general_skincare'}{assessment_note}\nPrior assistant messages are unverified conversation only, never medical evidence."},
         *_history_messages(history),
         {"role": "user", "content": text},
         {"role": "system", "content": f"TRUSTED RETRIEVED EVIDENCE (verified documents only):\n{evidence}"},
