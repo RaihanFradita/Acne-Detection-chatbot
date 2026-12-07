@@ -16,6 +16,17 @@ def products_by_id():
         return {item["id"]: item for item in json.load(products_file)}
 
 
+def product_uuids_by_name(names):
+    """Resolve shared catalog names to live Supabase product UUIDs when present."""
+    names = list(dict.fromkeys(name for name in names if isinstance(name, str) and name))
+    if not names:
+        return []
+    rows = (db().table("products").select("id,nama_produk")
+            .in_("nama_produk", names).execute().data or [])
+    by_name = {row.get("nama_produk"): row.get("id") for row in rows}
+    return [by_name[name] for name in names if name in by_name and by_name[name]]
+
+
 def db():
     return _admin_client()
 

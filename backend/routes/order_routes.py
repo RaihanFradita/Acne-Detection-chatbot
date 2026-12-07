@@ -1,5 +1,6 @@
 """Checkout, invoice, and fulfillment endpoints for the live Supabase schema."""
 
+import re
 from datetime import datetime, timezone
 from uuid import UUID
 from flask import Blueprint, jsonify, request
@@ -7,24 +8,29 @@ from routes.auth_routes import _authenticated, _error
 from services import supabase_service as service
 
 order_blueprint = Blueprint("orders", __name__)
+ALLOWED_PROOF_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_PROOF_BYTES = 5 * 1024 * 1024
 
 
 @order_blueprint.get("/api/products")
 def list_products():
-    client = service.db()
-    products = client.table("products").select(
-        "id,nama_produk,kategori,deskripsi,harga,stok,gambar_url,kandungan,target_keluhan,tingkat_jerawat"
-    ).eq("is_active", True).execute().data or []
-    reviews = client.table("reviews").select("product_id,rating").execute().data or []
-    ratings = {}
-    for review in reviews:
-        bucket = ratings.setdefault(str(review["product_id"]), [])
-        bucket.append(review.get("rating", 0))
-    for product in products:
-        values = ratings.get(str(product["id"]), [])
-        product["average_rating"] = round(sum(values) / len(values), 2) if values else 0
-        product["review_count"] = len(values)
-    return jsonify({"ok": True, "products": products})
+    try:
+        client = service.db()
+        products = client.table("products").select(
+            "id,nama_produk,kategori,deskripsi,harga,stok,gambar_url,kandungan,target_keluhan,tingkat_jerawat"
+        ).execute().data or []
+        reviews = client.table("reviews").select("product_id,rating").execute().data or []
+        ratings = {}
+        for review in reviews:
+            bucket = ratings.setdefault(str(review["product_id"]), [])
+            bucket.append(review.get("rating", 0))
+        for product in products:
+            values = ratings.get(str(product["id"]), [])
+            product["average_rating"] = round(sum(values) / len(values), 2) if values else 0
+            product["review_count"] = len(values)
+        return jsonify({"ok": True, "products": products})
+    except Exception:
+        return _error("Gagal memuat katalog produk dari database.", 500)
 
 
 def _notify(target_role, tipe, judul, pesan, invoice_id, user_id=None):
@@ -58,6 +64,21 @@ def _resolve_live_product(client, product):
     return created[0]
 
 
+def _resolve_order_product(client, raw_pid, catalog_by_id):
+    """Resolve either a live Supabase product UUID or a shared catalog integer ID."""
+    try:
+        uid = str(UUID(str(raw_pid)))
+        rows = client.table("products").select("id,harga,stok,nama_produk").eq("id", uid).limit(1).execute().data or []
+        if rows:
+            return rows[0]
+        raise KeyError(uid)
+    except ValueError:
+        pid = int(raw_pid)
+        if pid not in catalog_by_id:
+            raise KeyError(pid)
+        return _resolve_live_product(client, catalog_by_id[pid])
+
+
 @order_blueprint.post("/api/orders")
 def create_order():
     user, profile, error = _authenticated()
@@ -72,44 +93,95 @@ def create_order():
     try:
         payment = client.table("payment_methods").select("*").eq("id", data["payment_method_id"]).eq("is_active", True).single().execute().data
         shipping = client.table("shipping_methods").select("*").eq("id", data["shipping_method_id"]).eq("is_active", True).single().execute().data
-        quantities = {}
-        for item in items:
-            pid = str(UUID(str(item["product_id"])))
-            qty = int(item["qty"])
-            if qty < 1 or qty > 100 or quantities.get(pid, 0) + qty > 100: raise ValueError("qty")
-            quantities[pid] = quantities.get(pid, 0) + qty
+        catalog_by_id = service.products_by_id()
         normalized, subtotal = [], 0
         for item in items:
-            pid, qty = int(item["product_id"]), int(item["qty"])
-            product = products[pid]
+            qty = int(item["qty"])
             if qty < 1 or qty > 100: raise ValueError("qty")
-            line = int(product["price"]) * qty
+            live_product = _resolve_order_product(client, item["product_id"], catalog_by_id)
+            unit_price = int(float(live_product["harga"]))
+            line = unit_price * qty
             subtotal += line
-            normalized.append({"product_id": pid, "nama_produk_snapshot": product["name"], "qty": qty,
-                               "harga_satuan": product["price"], "subtotal": line})
+            normalized.append({
+                "product_id": live_product["id"],
+                "live_stok": live_product.get("stok"),
+                "nama_produk_snapshot": live_product["nama_produk"],
+                "qty": qty,
+                "harga_satuan": unit_price,
+                "subtotal": line,
+            })
         invoice = client.table("invoices").insert({
             "nomor_invoice": service.create_invoice_number(), "user_id": user.id,
             "shipping_method_id": shipping["id"], "nama_kurir_snapshot": shipping["nama_kurir"],
             "ongkir": shipping["ongkir"], "alamat_pengiriman": data["alamat_pengiriman"],
             "nama_penerima": data["nama_penerima"], "no_hp_penerima": data["no_hp_penerima"],
             "payment_method_id": payment["id"], "nama_pembayaran_snapshot": payment["nama_metode"],
-            "subtotal_produk": subtotal, "total_bayar": subtotal + int(shipping["ongkir"]),
-            "status_pembayaran": "menunggu_verifikasi", "status_pengiriman": "menunggu_konfirmasi"
+            "subtotal_produk": subtotal, "total_bayar": subtotal + int(float(shipping["ongkir"])),
+            "status_pembayaran": "menunggu_pembayaran", "status_pengiriman": "menunggu_konfirmasi"
         }).execute().data[0]
         for row in normalized:
-            # Live products use UUIDs; shared catalog IDs are only supported as fallback when product IDs are integers.
-            product_rows = client.table("products").select("id,harga,stok,nama_produk").eq("id", str(row["product_id"])).execute().data or []
-            product_id = product_rows[0]["id"] if product_rows else str(row["product_id"])
-            client.table("invoice_items").insert({"invoice_id": invoice["id"], **{**row, "product_id": product_id}}).execute()
-            if product_rows and product_rows[0].get("stok") is not None:
-                client.table("products").update({"stok": max(0, product_rows[0]["stok"] - row["qty"])}).eq("id", product_id).execute()
-        _notify("admin", "new_order", "Pesanan Baru Masuk", f"{profile.get('nama_lengkap','Pembeli')} membuat pesanan {invoice['nomor_invoice']}.", invoice["id"])
+            stok = row.pop("live_stok")
+            client.table("invoice_items").insert({"invoice_id": invoice["id"], **row}).execute()
+            if stok is not None:
+                client.table("products").update({"stok": max(0, int(stok) - row["qty"])}).eq("id", row["product_id"]).execute()
         invoice["items"] = service.invoice_items(invoice["id"])
-        return jsonify({"ok": True, "invoice": invoice}), 201
+        return jsonify({"ok": True, "invoice": invoice, "payment_method": payment}), 201
     except (KeyError, TypeError, ValueError):
         return _error("Produk atau jumlah pesanan tidak valid.", 400)
     except Exception:
         return _error("Pesanan gagal disimpan.", 500)
+
+
+@order_blueprint.post("/api/orders/<invoice_id>/payment-proof")
+def upload_payment_proof(invoice_id):
+    user, profile, error = _authenticated()
+    if error: return error
+    invoice = service.fetch_order(invoice_id)
+    if not invoice: return _error("Invoice tidak ditemukan.", 404)
+    if profile.get("role") == "pembeli" and invoice["user_id"] != user.id:
+        return _error("Akses ditolak.", 403)
+    if invoice["status_pembayaran"] not in ("menunggu_pembayaran", "ditolak"):
+        return _error("Bukti pembayaran untuk invoice ini sudah dikirim.", 409)
+
+    proof_file = request.files.get("proof")
+    if not proof_file or not proof_file.filename:
+        return _error("File bukti pembayaran wajib diunggah.", 400)
+    filename = proof_file.filename.lower()
+    ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in ALLOWED_PROOF_EXTS:
+        return _error("Format file harus JPG, PNG, atau WEBP.", 400)
+    raw = proof_file.read()
+    if not raw or len(raw) > MAX_PROOF_BYTES:
+        return _error("Ukuran file maksimal 5 MB.", 400)
+
+    safe_name = re.sub(r"[^a-z0-9._-]+", "_", filename)
+    storage_path = f"bukti-pembayaran/{invoice_id}_{int(datetime.now(timezone.utc).timestamp())}_{safe_name}"
+    content_type = proof_file.mimetype or "image/jpeg"
+    client = service.db()
+    try:
+        client.storage.from_("qris").upload(
+            storage_path, raw, {"content-type": content_type, "upsert": "true"}
+        )
+        signed = client.storage.from_("qris").create_signed_url(storage_path, 31536000)
+        proof_url = signed.get("signedURL") or signed.get("signedUrl") or ""
+        if not proof_url:
+            return _error("Gagal membuat tautan bukti pembayaran.", 500)
+        updated = client.table("invoices").update({
+            "bukti_pembayaran_url": proof_url,
+            "status_pembayaran": "menunggu_verifikasi",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", invoice_id).execute().data[0]
+        _notify(
+            "admin",
+            "new_order",
+            "Bukti Pembayaran Masuk",
+            f"{profile.get('nama_lengkap', 'Pembeli')} mengunggah bukti bayar untuk {invoice['nomor_invoice']}.",
+            invoice_id,
+        )
+        updated["items"] = service.invoice_items(invoice_id)
+        return jsonify({"ok": True, "invoice": updated}), 200
+    except Exception:
+        return _error("Gagal mengunggah bukti pembayaran. Coba lagi.", 500)
 
 
 @order_blueprint.get("/api/orders")

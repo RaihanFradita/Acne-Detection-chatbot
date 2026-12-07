@@ -3,6 +3,8 @@ import importlib.util
 from types import SimpleNamespace
 from unittest.mock import patch
 from models.schemas import ProductChatResult, StoreProduct
+from routes import chat_routes
+from test_sprint1_conversation_persistence import MemoryRepository
 
 FLASK_AVAILABLE = importlib.util.find_spec("flask") is not None
 if FLASK_AVAILABLE:
@@ -15,6 +17,15 @@ class ApiTests(unittest.TestCase):
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
     def setUp(self):
         self.client = create_app().test_client()
+        self.repo = MemoryRepository()
+        self.auth_patch = patch.object(chat_routes, "_authenticated", return_value=(
+            SimpleNamespace(id="test-user"), {"id": "test-user", "role": "pembeli"}, None,
+        ))
+        self.repo_patch = patch.object(chat_routes, "repository", self.repo)
+        self.auth_patch.start()
+        self.repo_patch.start()
+        self.addCleanup(self.repo_patch.stop)
+        self.addCleanup(self.auth_patch.stop)
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
     @patch("routes.auth_routes.supabase_service.register_user")
@@ -36,32 +47,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    @patch("routes.chat_routes.process", return_value="Balasan chatbot")
+    @patch("routes.chat_routes.chatbot_service.process", return_value="Balasan chatbot")
     def test_chat_contract_is_compatible_and_stateless(self, process):
-        response = self.client.post("/api/chat", json={"message": "kulit saya merah"})
+        response = self.client.post("/api/chat", json={"message": "Apa penyebab jerawat?"})
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertEqual(payload["ok"], True)
         self.assertEqual(payload["reply"], "Balasan chatbot")
         self.assertEqual(payload["is_fallback"], False)
         self.assertTrue(payload["trace_id"])
-        self.assertEqual(process.call_args.args, ("kulit saya merah",))
+        self.assertEqual(process.call_args.args, ("Apa penyebab jerawat?",))
         self.assertTrue(process.call_args.kwargs["request_id"])
         self.assertEqual(process.call_args.kwargs["history"], [])
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    @patch("routes.chat_routes.process", return_value="Balasan kontekstual")
+    @patch("routes.chat_routes.chatbot_service.process", return_value="Balasan kontekstual")
     def test_bounded_conversation_history_is_forwarded(self, process):
-        history = [
-            {"role": "user", "content": "Cari sunscreen."},
-            {"role": "assistant", "content": "Ini pilihan toko.", "product_ids": [3]},
-        ]
+        conversation = self.repo.create_conversation("test-user")
+        self.repo.append_message_idempotent("test-user", conversation["id"], "user", "Cari sunscreen.", client_request_id="prior-1")
+        self.repo.append_message_idempotent("test-user", conversation["id"], "assistant", "Ini pilihan toko.",
+                                            metadata={"products": [{"id": 3}]}, client_request_id="prior-1:assistant")
         response = self.client.post("/api/chat", json={
-            "message": "Mana yang paling cocok?", "conversation_id": "58d10cf0-56bf-4eb0-a6ab-a4ac23340012",
-            "history": history,
+            "message": "Mana yang paling cocok?", "conversation_id": conversation["id"],
+            "history": [{"role": "user", "content": "Client supplied history is not authoritative."}],
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(process.call_args.kwargs["history"][1]["product_ids"], [3])
+        self.assertEqual(process.call_args.kwargs["history"], [
+            {"role": "user", "content": "Cari sunscreen."},
+            {"role": "assistant", "content": "Ini pilihan toko.", "product_ids": [3]},
+        ])
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
     def test_invalid_history_role_is_rejected(self):
@@ -71,7 +85,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    @patch("routes.chat_routes.process")
+    @patch("routes.chat_routes.chatbot_service.process")
     def test_product_response_keeps_chat_contract_and_serializes_products(self, process):
         product = StoreProduct.model_validate({
             "id": 3, "name": "Daily UV Sunscreen", "category": "Sunscreen", "price": 95000,
@@ -86,7 +100,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(payload["products"][0]["price"], 95000)
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    @patch("routes.chat_routes.process", return_value="Balasan")
+    @patch("routes.chat_routes.chatbot_service.process", return_value="Balasan")
     def test_separate_requests_receive_isolated_request_ids(self, process):
         for message in ("apa itu jerawat?", "bagaimana merawat kulit?"):
             response = self.client.post("/api/chat", json={"message": message})
@@ -110,29 +124,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.get_json(), {"backend": True, "ollama": False})
 
     @unittest.skipUnless(FLASK_AVAILABLE, "Flask is not installed in this environment")
-    def test_interactive_skin_query_prompts_sliders_then_computes_mamdani(self):
-        step1 = self.client.post(
+    def test_interactive_skin_query_enters_persisted_followup_before_analysis(self):
+        response = self.client.post(
             "/api/chat",
-            json={"message": "Kulit saya berjerawat parah", "interactive": True},
-        ).get_json()
-        self.assertEqual(step1["ok"], True)
-        self.assertIn("prompt_sliders", step1)
-        self.assertGreaterEqual(step1["prompt_sliders"]["jerawat"], 2)
-
-        step2 = self.client.post(
-            "/api/chat",
-            json={
-                "message": "Kemerahan 1/5, Jerawat 4/5, Minyak Berlebih 0/5, Kulit Kering 0/5",
-                "interactive": True,
-                "sliders": {"iritasi": 1, "jerawat": 4, "keminyakan": 0, "kekeringan": 0},
-            },
-        ).get_json()
-        self.assertEqual(step2["ok"], True)
-        self.assertIn("fuzzy_detail", step2)
-        self.assertEqual(step2["fuzzy_detail"]["inputs_10"]["jerawat"], 8.0)
-        self.assertEqual(step2["fuzzy_detail"]["inputs_10"]["iritasi"], 2.0)
-        self.assertTrue(len(step2["fuzzy_detail"]["aturan_aktif"]) >= 1)
-        self.assertTrue(len(step2["products"]) >= 1)
+            json={"message": "Saya mengalami jerawat kemerahan", "interactive": True},
+        )
+        payload = response.get_json()
+        self.assertEqual(payload["ok"], True)
+        self.assertEqual(payload["conversation"]["status"], "asking_followup")
+        self.assertNotIn("fuzzy_detail", payload)
+        self.assertTrue(payload["quick_replies"])
 
 
 if __name__ == "__main__":

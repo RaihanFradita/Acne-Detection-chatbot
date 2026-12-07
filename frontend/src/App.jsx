@@ -28,7 +28,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
-        <Route path="/chatbot" element={<Chatbot />} />
+        <Route path="/chatbot" element={<Protected><Chatbot /></Protected>} />
         <Route path="/produk" element={<Products />} />
         <Route path="/checkout" element={<Protected><Checkout /></Protected>} />
         <Route path="/pembayaran-selesai" element={<PaymentComplete />} />
