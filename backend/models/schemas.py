@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError, model_validator
 
 
 class ChatHistoryMessage(BaseModel):
@@ -87,6 +87,7 @@ class ChatResponse(BaseModel):
     fuzzy_detail: dict | None = None
     quick_replies: list[str | dict] | None = None
     is_fallback: bool = False
+    fallback_reason: str | None = None
     trace_id: str | None = None
     conversation: dict | None = None
     message: dict | None = None
@@ -99,6 +100,18 @@ class ProductChatResult(BaseModel):
     prompt_sliders: dict[str, int] | None = None
     fuzzy_detail: dict | None = None
     quick_replies: list[str | dict] | None = None
+    is_fallback: bool = False
+    fallback_reason: str | None = None
+
+    @model_validator(mode="after")
+    def validate_fallback_metadata(self):
+        if self.fallback_reason is not None and not self.fallback_reason.strip():
+            raise ValueError("fallback_reason must not be empty")
+        if self.fallback_reason and not self.is_fallback:
+            self.is_fallback = True
+        elif self.is_fallback and not self.fallback_reason:
+            raise ValueError("fallback_reason is required when is_fallback is true")
+        return self
 
 
 class GeneratedAnswer(BaseModel):
@@ -143,6 +156,7 @@ def chat_response(
     reply,
     products=None,
     is_fallback=False,
+    fallback_reason=None,
     trace_id=None,
     prompt_sliders=None,
     fuzzy_detail=None,
@@ -162,5 +176,6 @@ def chat_response(
         message=message,
         assessment=assessment,
         is_fallback=is_fallback,
+        fallback_reason=fallback_reason,
         trace_id=trace_id,
     ).model_dump(mode="json", exclude_none=True)

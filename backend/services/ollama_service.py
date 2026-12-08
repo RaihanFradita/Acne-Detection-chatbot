@@ -8,10 +8,12 @@ from google import genai
 from google.genai import types
 
 from config import (
+    APP_ENV,
     FLASK_DEBUG,
     GEMINI_API_KEY,
     GEMINI_MODEL,
     HEALTH_TIMEOUT,
+    LLM_PROVIDER,
     OLLAMA_BASE_URL,
     OLLAMA_DEBUG_LOGS,
     OLLAMA_MODEL,
@@ -23,13 +25,44 @@ from config import (
     OLLAMA_TOP_K,
     OLLAMA_TOP_P,
 )
+from utils.logger import exception_status_code, sanitize_log_text
 
 logger = logging.getLogger(__name__)
 _DISCOVERED_MODELS = []
 
 
+_VALID_PROVIDERS = {"auto", "gemini", "ollama"}
+
+
 class OllamaError(RuntimeError):
-    """Raised when the configured LLM provider is unavailable or returns an invalid response."""
+    """Raised when the configured LLM provider is unavailable, misconfigured, or returns an invalid response."""
+
+
+def _is_production():
+    return (APP_ENV or "").strip().lower() == "production"
+
+
+def active_provider():
+    """Select LLM provider with strict production safety and local Ollama support."""
+    provider = (LLM_PROVIDER or "auto").strip().lower()
+    if _is_production():
+        if provider == "ollama":
+            raise OllamaError("Configuration error: Ollama provider is not allowed in production")
+        if provider not in {"auto", "gemini"}:
+            raise OllamaError("Configuration error: invalid LLM_PROVIDER")
+        if not GEMINI_API_KEY:
+            raise OllamaError("Configuration error: GEMINI_API_KEY is required in production")
+        return "gemini"
+
+    if provider not in _VALID_PROVIDERS:
+        raise OllamaError("Configuration error: invalid LLM_PROVIDER")
+    if provider == "gemini":
+        if not GEMINI_API_KEY:
+            raise OllamaError("Configuration error: GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
+        return "gemini"
+    if provider == "ollama":
+        return "ollama"
+    return "gemini" if GEMINI_API_KEY else "ollama"
 
 
 def _get_candidate_models(client):
@@ -46,7 +79,10 @@ def _get_candidate_models(client):
                     available.append(name)
             _DISCOVERED_MODELS = available
         except Exception as exc:
-            logger.warning("Failed to list Gemini models: %s", exc)
+            logger.warning(
+                "Failed to list Gemini models: error_type=%s status_code=%s",
+                type(exc).__name__, exception_status_code(exc) or "unknown",
+            )
 
     base = [
         GEMINI_MODEL,
@@ -129,7 +165,7 @@ def _chat_gemini(messages, json_mode=False, max_tokens=None, temperature=None):
                 content = "\n".join(lines).strip()
             logger.info(
                 "Gemini request completed: model=%s duration_ms=%d messages=%d output_chars=%d json=%s",
-                model_name,
+                sanitize_log_text(model_name, max_len=80),
                 int((time.perf_counter() - started) * 1000),
                 len(messages),
                 len(content),
@@ -139,18 +175,19 @@ def _chat_gemini(messages, json_mode=False, max_tokens=None, temperature=None):
         except Exception as exc:
             last_exc = exc
             logger.warning(
-                "Gemini attempt failed: model=%s duration_ms=%d error=%s",
-                model_name,
+                "Gemini attempt failed: model=%s duration_ms=%d error_type=%s",
+                sanitize_log_text(model_name, max_len=80),
                 int((time.perf_counter() - started) * 1000),
-                exc,
+                type(exc).__name__,
             )
             continue
 
-    raise OllamaError(f"All Gemini fallback models failed: {last_exc}") from last_exc
+    raise OllamaError(f"Gemini provider failed ({type(last_exc).__name__})") from last_exc
 
 
 def chat(messages, json_mode=False, max_tokens=None, temperature=None):
-    if GEMINI_API_KEY:
+    provider = active_provider()
+    if provider == "gemini":
         return _chat_gemini(messages, json_mode=json_mode, max_tokens=max_tokens, temperature=temperature)
 
     started = time.perf_counter()
@@ -180,23 +217,58 @@ def chat(messages, json_mode=False, max_tokens=None, temperature=None):
             raise ValueError("Ollama response content is not text")
         logger.info(
             "Ollama request completed: model=%s duration_ms=%d messages=%d input_chars=%d output_chars=%d json=%s",
-            OLLAMA_MODEL, int((time.perf_counter() - started) * 1000), len(messages),
-            sum(len(item.get("content", "")) for item in messages), len(content), json_mode,
+                sanitize_log_text(OLLAMA_MODEL, max_len=80),
+                int((time.perf_counter() - started) * 1000),
+                len(messages),
+                sum(len(item.get("content", "")) for item in messages),
+                len(content),
+                json_mode,
         )
         if FLASK_DEBUG and OLLAMA_DEBUG_LOGS:
-            logger.debug("Ollama debug messages=%r output=%r", messages, content)
+            logger.debug(
+                "Ollama debug summary: model=%s messages=%d input_chars=%d output_chars=%d",
+                sanitize_log_text(OLLAMA_MODEL, max_len=80),
+                len(messages),
+                sum(len(item.get("content", "")) for item in messages),
+                len(content),
+            )
         return content
-    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+    except requests.Timeout as exc:
         logger.warning(
-            "Ollama request failed: model=%s duration_ms=%d messages=%d",
-            OLLAMA_MODEL, int((time.perf_counter() - started) * 1000), len(messages),
+            "Ollama request timed out: model=%s duration_ms=%d timeout_s=%s messages=%d",
+            sanitize_log_text(OLLAMA_MODEL, max_len=80),
+            int((time.perf_counter() - started) * 1000),
+            OLLAMA_TIMEOUT,
+            len(messages),
+        )
+        raise OllamaError("Ollama request timed out") from exc
+    except requests.RequestException as exc:
+        logger.warning(
+            "Ollama provider unavailable: model=%s duration_ms=%d messages=%d error_type=%s",
+            sanitize_log_text(OLLAMA_MODEL, max_len=80),
+            int((time.perf_counter() - started) * 1000),
+            len(messages),
+            type(exc).__name__,
         )
         raise OllamaError("Ollama request failed") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.warning(
+            "Ollama invalid response: model=%s duration_ms=%d messages=%d error_type=%s",
+            sanitize_log_text(OLLAMA_MODEL, max_len=80),
+            int((time.perf_counter() - started) * 1000),
+            len(messages),
+            type(exc).__name__,
+        )
+        raise OllamaError("Ollama returned invalid response") from exc
 
 
 def is_available():
-    if GEMINI_API_KEY:
-        return True
+    try:
+        provider = active_provider()
+    except OllamaError:
+        return False
+    if provider == "gemini":
+        return bool(GEMINI_API_KEY)
     try:
         response = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=HEALTH_TIMEOUT)
         return response.status_code == 200
