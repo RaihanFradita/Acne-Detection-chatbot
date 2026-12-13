@@ -39,19 +39,23 @@ def create_conversation(user_id, title=None):
 
 
 def list_conversations(user_id, limit=20):
-    rows = _data(supabase_service.db().table("chat_conversations").select("*")
+    rows = _data(supabase_service.db().table("chat_conversations").select(
+        "id,title,status,updated_at,created_at,state_version"
+    )
                  .eq("user_id", str(user_id)).order("updated_at", desc=True).limit(max(1, min(int(limit), 100))).execute())
     return rows
 
 
-def get_messages(user_id, conversation_id):
-    get_conversation_owned(user_id, conversation_id)
+def get_messages(user_id, conversation_id, *, conversation_verified=False):
+    if not conversation_verified:
+        get_conversation_owned(user_id, conversation_id)
     return _data(supabase_service.db().table("chat_messages").select("*")
                  .eq("conversation_id", str(conversation_id)).order("created_at").execute())
 
 
-def get_latest_assessment(user_id, conversation_id):
-    get_conversation_owned(user_id, conversation_id)
+def get_latest_assessment(user_id, conversation_id, *, conversation_verified=False):
+    if not conversation_verified:
+        get_conversation_owned(user_id, conversation_id)
     rows = _data(supabase_service.db().table("chat_assessments").select("*")
                  .eq("conversation_id", str(conversation_id)).eq("user_id", str(user_id))
                  .order("created_at", desc=True).limit(1).execute())

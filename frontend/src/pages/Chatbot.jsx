@@ -14,27 +14,20 @@ import {
   Sparkles,
   CheckCircle2,
   History,
+  Menu,
   Plus,
+  X,
 } from "lucide-react";
 
 import "../styles/chatbot.css";
 
-const quickTopics = [
+const INITIAL_QUICK_REPLIES = [
   { icon: "🔍", label: "Konsultasi masalah kulit saya" },
   { icon: "🔴", label: "Kulit saya berjerawat dan kemerahan" },
   { icon: "✨", label: "Wajah saya berminyak dan kusam" },
   { icon: "💧", label: "Kulit saya kering dan mengelupas" },
   { icon: "🧴", label: "Rekomendasikan produk yang ada di toko" },
   { icon: "☀️", label: "Ada sunscreen?" },
-];
-
-const INITIAL_QUICK_REPLIES = [
-  "Konsultasi masalah kulit saya",
-  "Kulit saya berjerawat",
-  "Kulit saya kemerahan & perih",
-  "Kulit saya berminyak",
-  "Rekomendasikan produk yang ada di toko",
-  "Apa penyebab jerawat?",
 ];
 
 const SLIDER_FIELDS = [
@@ -404,6 +397,7 @@ function Chatbot() {
   ]);
 
   const [input, setInput] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [isRestoring, setIsRestoring] = useState(true);
   const [backendStatus, setBackendStatus] = useState({
@@ -413,18 +407,7 @@ function Chatbot() {
   const bottomRef = useRef(null);
   const conversationRef = useRef(conversationId);
   const sendingRef = useRef(false);
-
-  const refreshConversations = async () => {
-    try {
-      const res = await authFetch("/api/conversations");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data?.conversations)) {
-        setConversations(data.conversations);
-      }
-    } catch {
-      // Non-fatal: keep existing list if refresh fails
-    }
-  };
+  const conversationCache = useRef(new Map());
 
   useEffect(() => {
     let active = true;
@@ -459,7 +442,9 @@ function Chatbot() {
         setConversationId(activeConversation.id);
         setConversation(detail.conversation);
         const restored = mapMessagesFromApi(detail.messages);
-        setMessages(restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }]);
+        const restoredMessages = restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }];
+        conversationCache.current.set(activeConversation.id, { conversation: detail.conversation, messages: restoredMessages });
+        setMessages(restoredMessages);
       } catch (error) {
         if (active) setMessages([{ id: Date.now(), sender: "bot", isError: true, text: error.message || "Riwayat percakapan gagal dimuat." }]);
       } finally {
@@ -479,21 +464,22 @@ function Chatbot() {
     if (!message || isTyping || isRestoring || sendingRef.current || !conversationId) return;
     sendingRef.current = true;
 
-    const now = new Date().toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
+    const userMessage = {
+      id: Date.now(), sender: "user", text: message, time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+    };
+    const cached = conversationCache.current.get(conversationId);
+    const priorMessages = (cached?.messages || messages).map((item) =>
+      sourceMsgId && item.id === sourceMsgId ? { ...item, sliderSubmitted: true } : item,
+    );
+    conversationCache.current.set(conversationId, {
+      conversation: cached?.conversation || conversation,
+      messages: [...priorMessages, userMessage],
     });
-
     setMessages((prev) => [
       ...prev.map((m) =>
         sourceMsgId && m.id === sourceMsgId ? { ...m, sliderSubmitted: true } : m,
       ),
-      {
-        id: Date.now(),
-        sender: "user",
-        text: message,
-        time: now,
-      },
+      userMessage,
     ]);
 
     setInput("");
@@ -509,41 +495,45 @@ function Chatbot() {
       );
       if (conversationRef.current !== sentConversationId) return;
       setConversation(result.conversation);
-      refreshConversations();
+      if (result.conversation) {
+        setConversations((prev) => [result.conversation, ...prev.filter((item) => item.id !== result.conversation.id)]);
+      }
 
+      const botMessage = {
+        id: Date.now() + 1,
+        sender: "bot",
+        text: result.reply,
+        products: result.products,
+        promptSliders: result.promptSliders,
+        fuzzyDetail: result.fuzzyDetail,
+        quickReplies: result.quickReplies,
+        isFallback: result.isFallback,
+        time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+      };
+      const cached = conversationCache.current.get(sentConversationId);
+      conversationCache.current.set(sentConversationId, {
+        conversation: result.conversation || cached?.conversation,
+        messages: [...(cached?.messages || messages), botMessage],
+      });
       setMessages((prev) => [
         ...prev,
-        {
-          id: Date.now() + 1,
-          sender: "bot",
-          text: result.reply,
-          products: result.products,
-          promptSliders: result.promptSliders,
-          fuzzyDetail: result.fuzzyDetail,
-          quickReplies: result.quickReplies,
-          isFallback: result.isFallback,
-          time: new Date().toLocaleTimeString("id-ID", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
+        botMessage,
       ]);
     } catch (error) {
       if (conversationRef.current !== sentConversationId) return;
+      const errorMessage = {
+        id: Date.now() + 1, sender: "bot", isError: true,
+        text: error.message || "Gagal menghubungi server. Pastikan backend sudah berjalan.",
+        time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+      };
+      const cached = conversationCache.current.get(sentConversationId);
+      conversationCache.current.set(sentConversationId, {
+        conversation: cached?.conversation || conversation,
+        messages: [...(cached?.messages || messages), errorMessage],
+      });
       setMessages((prev) => [
         ...prev,
-        {
-          id: Date.now() + 1,
-          sender: "bot",
-          isError: true,
-          text:
-            error.message ||
-            "Gagal menghubungi server. Pastikan backend sudah berjalan.",
-          time: new Date().toLocaleTimeString("id-ID", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
+        errorMessage,
       ]);
     } finally {
       sendingRef.current = false;
@@ -568,7 +558,17 @@ function Chatbot() {
   };
 
   const selectConversation = async (targetId) => {
-    if (!targetId || targetId === conversationId || isTyping || isRestoring) return;
+    if (!targetId || targetId === conversationId || targetId === conversationRef.current || isTyping || isRestoring) return;
+    const cached = conversationCache.current.get(targetId);
+    if (cached) {
+      conversationRef.current = targetId;
+      setConversationId(targetId);
+      setConversation(cached.conversation);
+      setMessages(cached.messages);
+      setInput("");
+      return;
+    }
+    conversationCache.current.set(conversationId, { conversation, messages });
     setIsRestoring(true);
     try {
       const detailResponse = await authFetch(`/api/conversations/${targetId}`);
@@ -578,7 +578,9 @@ function Chatbot() {
       setConversationId(targetId);
       setConversation(detail.conversation);
       const restored = mapMessagesFromApi(detail.messages);
-      setMessages(restored.length ? restored : [{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
+      const restoredMessages = restored.length ? restored : [{ ...initialMessage, id: Date.now(), time: "Hari ini" }];
+      conversationCache.current.set(targetId, { conversation: detail.conversation, messages: restoredMessages });
+      setMessages(restoredMessages);
       setInput("");
     } catch (error) {
       setMessages((prev) => [
@@ -602,6 +604,7 @@ function Chatbot() {
       const data = await response.json();
       if (!response.ok) throw new Error(data?.message || "Percakapan baru gagal dibuat.");
       conversationRef.current = data.conversation.id;
+      conversationCache.current.set(data.conversation.id, { conversation: data.conversation, messages: [{ ...initialMessage, id: Date.now(), time: "Hari ini" }] });
       setConversationId(data.conversation.id);
       setConversation(data.conversation);
       setConversations((prev) => [data.conversation, ...prev.filter((item) => item.id !== data.conversation.id)]);
@@ -658,7 +661,24 @@ function Chatbot() {
       </header>
 
       <main className="chatbot-layout">
-        <aside className="chatbot-sidebar">
+        {mobileMenuOpen && (
+          <div
+            className="chatbot-drawer-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        <aside className={`chatbot-sidebar${mobileMenuOpen ? " is-open" : ""}`}>
+          <div className="chatbot-sidebar-mobile-bar">
+            <span>Menu & Riwayat</span>
+            <button
+              type="button"
+              className="chatbot-drawer-close"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Tutup menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
           <div className="assistant-profile">
             <img
               className="assistant-avatar"
@@ -675,22 +695,6 @@ function Chatbot() {
             </span>
           </div>
 
-          <div className="quick-topics">
-            <h3>Pilihan Topik Cepat</h3>
-
-            {quickTopics.map((topic, index) => (
-              <button
-                key={index}
-                className="topic-button"
-                onClick={() => sendMessage(topic.label)}
-                disabled={isTyping || isRestoring}
-              >
-                <span>{topic.icon}</span>
-                {topic.label}
-              </button>
-            ))}
-          </div>
-
           <div className="chat-history-panel">
             <div className="chat-history-header">
               <h3>
@@ -700,7 +704,10 @@ function Chatbot() {
               <button
                 type="button"
                 className="history-new-btn"
-                onClick={newConversation}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  newConversation();
+                }}
                 disabled={isTyping || isRestoring}
                 title="Buat sesi konsultasi baru"
               >
@@ -721,7 +728,10 @@ function Chatbot() {
                       key={item.id}
                       type="button"
                       className={`history-item${isActive ? " active" : ""}`}
-                      onClick={() => selectConversation(item.id)}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        selectConversation(item.id);
+                      }}
                       disabled={isTyping || isRestoring}
                     >
                       <div className="history-item-top">
@@ -746,6 +756,14 @@ function Chatbot() {
         <section className="chat-window">
           <div className="chat-window-header">
             <div className="chat-header-info">
+              <button
+                type="button"
+                className="mobile-sidebar-toggle"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka topik dan riwayat konsultasi"
+              >
+                <Menu size={18} />
+              </button>
               <div className="small-avatar">RD</div>
 
               <div>
@@ -855,19 +873,20 @@ function Chatbot() {
                         <div className="chat-quick-chips">
                           {message.quickReplies.map((chip, chipIdx) => (
                             <button
-                              key={typeof chip === "string" ? chipIdx : `${chip.action}-${chip.label}-${chipIdx}`}
+                              key={typeof chip === "string" ? chipIdx : `${chip.action || "topic"}-${chip.label}-${chipIdx}`}
                               type="button"
                               className="chat-quick-chip"
                               disabled={isTyping || isRestoring}
                               onClick={() => sendMessage(
                                 typeof chip === "string" ? chip : chip.label,
                                 null,
-                                typeof chip === "string" ? {} : {
+                                typeof chip === "string" || !chip.action ? {} : {
                                   action: chip.action,
                                   symptom_updates: chip.symptom_updates,
                                 },
                               )}
                             >
+                              {typeof chip !== "string" && chip.icon && <span>{chip.icon} </span>}
                               {typeof chip === "string" ? chip : chip.label}
                             </button>
                           ))}

@@ -33,6 +33,10 @@ def _conversation_view(row):
     return {key: row.get(key) for key in ("id", "title", "status", "state", "state_version", "created_at", "updated_at", "completed_at")}
 
 
+def _conversation_summary(row):
+    return {key: row.get(key) for key in ("id", "title", "status", "state_version", "created_at", "updated_at")}
+
+
 def _quick_replies(status, state, assessment=None):
     if status == "asking_followup":
         unknown = state_machine.unknown_symptoms(state)
@@ -94,6 +98,11 @@ def _dynamic_state_reply(status, state, user_message=""):
     base = _state_reply(status, state)
     if status not in {"asking_followup", "confirming_symptoms"} or not isinstance(user_message, str) or not user_message.strip():
         return base
+    dynamic_phrasing_enabled = current_app.config.get("ENABLE_DYNAMIC_PHRASING", False)
+    if current_app.config.get("TESTING"):
+        dynamic_phrasing_enabled = current_app.config.get("ENABLE_DYNAMIC_PHRASING_IN_TESTS", False)
+    if not dynamic_phrasing_enabled:
+        return base
     try:
         if current_app.config.get("TESTING") and not current_app.config.get("ENABLE_DYNAMIC_PHRASING_IN_TESTS"):
             return base
@@ -103,10 +112,10 @@ def _dynamic_state_reply(status, state, user_message=""):
     return f"{intro}\n\n{base}" if intro else base
 
 
-def _completed_assessment_context(user_id, conversation_id, assessment):
+def _completed_assessment_context(assessment, messages):
     context = dict(assessment) if isinstance(assessment, dict) else {}
     product_ids = []
-    for row in reversed(repository.get_messages(user_id, conversation_id)):
+    for row in reversed(messages):
         metadata = row.get("metadata") or {}
         if row.get("sender") == "assistant" and metadata.get("products"):
             product_ids = [
@@ -149,17 +158,19 @@ def _fallback_metadata(result, trace):
     return trace.is_fallback, reason
 
 
-def _existing_turn(user_id, conversation_id, client_request_id):
-    for message in reversed(repository.get_messages(user_id, conversation_id)):
+def _existing_turn(messages, client_request_id):
+    for message in reversed(messages):
         metadata = message.get("metadata") or {}
         if message.get("sender") == "assistant" and metadata.get("turn_request_id") == client_request_id:
             return message
     return None
 
 
-def _persisted_history(user_id, conversation_id, current_request_id):
+def _persisted_history(rows, current_request_id, legacy_request_id=None):
     """Build trusted bounded context from this owned server-side transcript, excluding fallback turns."""
-    rows = repository.get_messages(user_id, conversation_id)
+    if legacy_request_id is not None:
+        rows = repository.get_messages(rows, current_request_id)
+        current_request_id = legacy_request_id
     fallback_request_ids = {
         (row.get("metadata") or {}).get("turn_request_id")
         for row in rows
@@ -187,7 +198,7 @@ def list_conversations():
     user, _, error = _authenticated()
     if error:
         return error
-    return jsonify({"ok": True, "conversations": [_conversation_view(row) for row in repository.list_conversations(user.id)]})
+    return jsonify({"ok": True, "conversations": [_conversation_summary(row) for row in repository.list_conversations(user.id)]})
 
 
 @chat_blueprint.post("/api/conversations")
@@ -210,8 +221,8 @@ def get_conversation(conversation_id):
         return error
     try:
         conversation = repository.get_conversation_owned(user.id, conversation_id)
-        messages = repository.get_messages(user.id, conversation_id)
-        assessment = repository.get_latest_assessment(user.id, conversation_id)
+        messages = repository.get_messages(user.id, conversation_id, conversation_verified=True)
+        assessment = repository.get_latest_assessment(user.id, conversation_id, conversation_verified=True)
     except ConversationNotFound:
         return _error("Percakapan tidak ditemukan.", 404)
     return jsonify({"ok": True, "conversation": _conversation_view(conversation), "messages": messages, "assessment": assessment})
@@ -275,12 +286,13 @@ def chat_endpoint():
         return _error("Percakapan tidak ditemukan.", 404)
 
     request_key = validated.get("client_request_id") or str(uuid.uuid4())
+    persisted_messages = repository.get_messages(user.id, conversation["id"])
     user_message, inserted = repository.append_message_idempotent(
         user.id, conversation["id"], "user", validated["message"],
         metadata={"action": validated.get("action")}, client_request_id=request_key,
     )
     if not inserted:
-        existing = _existing_turn(user.id, conversation["id"], request_key)
+        existing = _existing_turn(persisted_messages, request_key)
         if existing:
             metadata = existing.get("metadata") or {}
             current = repository.get_conversation_owned(user.id, conversation["id"])
@@ -348,7 +360,7 @@ def chat_endpoint():
                 if intent != "skin_analysis":
                     result = chatbot_service.process(
                         validated["message"], request_id=request_key,
-                        history=_persisted_history(user.id, conversation["id"], request_key),
+                        history=_persisted_history(persisted_messages, request_key),
                         conversation_id=str(conversation["id"]),
                         trace=trace, sliders=validated.get("sliders"), interactive=validated.get("interactive", False),
                     )
@@ -380,7 +392,7 @@ def chat_endpoint():
                     result = chatbot_service.process(
                         validated["message"],
                         request_id=request_key,
-                        history=_persisted_history(user.id, conversation["id"], request_key),
+                        history=_persisted_history(persisted_messages, request_key),
                         conversation_id=conversation["id"],
                         trace=trace,
                     )
@@ -459,11 +471,11 @@ def chat_endpoint():
                 should_save_state = True
         elif status == "completed":
             assessment = repository.get_latest_assessment(user.id, conversation["id"])
-            assessment_context = _completed_assessment_context(user.id, conversation["id"], assessment)
+            assessment_context = _completed_assessment_context(assessment, persisted_messages)
             result = chatbot_service.process(
                 validated["message"],
                 request_id=request_key,
-                history=_persisted_history(user.id, conversation["id"], request_key),
+                history=_persisted_history(persisted_messages, request_key),
                 conversation_id=str(conversation["id"]),
                 trace=trace,
                 assessment_context=assessment_context,

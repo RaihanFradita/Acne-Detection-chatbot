@@ -108,34 +108,50 @@ class ProductCatalogService:
             matches.append(product)
         return matches[:max(0, limit)]
 
-    def recommend_by_fuzzy(self, fuzzifikasi, severity, limit=3):
-        """Rank store products using Mamdani membership degrees and safety constraints."""
-        w_acne = fuzzifikasi["jerawat"]["sedang"] * 0.6 + fuzzifikasi["jerawat"]["tinggi"]
-        w_irrit = fuzzifikasi["iritasi"]["sedang"] * 0.7 + fuzzifikasi["iritasi"]["tinggi"]
-        w_oily = fuzzifikasi["keminyakan"]["sedang"] * 0.6 + fuzzifikasi["keminyakan"]["tinggi"]
-        w_dry = fuzzifikasi["kekeringan"]["sedang"] * 0.6 + fuzzifikasi["kekeringan"]["tinggi"]
+    def recommend_by_fuzzy(self, fuzzifikasi, severity, dominant=None, limit=3):
+        """Rank store products by primary role, fuzzy membership weights, and safety constraints."""
+        weights = {
+            key: fuzzifikasi[key]["sedang"] * 0.5 + fuzzifikasi[key]["tinggi"]
+            for key in ("jerawat", "iritasi", "keminyakan", "kekeringan")
+        }
+        if dominant in weights:
+            weights[dominant] += 0.6
+        w_acne = weights["jerawat"]
+        w_irrit = weights["iritasi"]
+        w_oily = weights["keminyakan"]
+        w_dry = weights["kekeringan"]
         all_low = max(w_acne, w_irrit, w_oily, w_dry) == 0
 
         scored = []
         for product in self.list_products():
             ings = " ".join(product.ingredients).lower()
-            if (w_irrit > 0 or severity == "berat") and any(
-                harsh in ings for harsh in ("glycolic", "lactic", "mandelic", "vitamin c")
+            meta = f"{product.name} {product.description} {product.skin}".lower()
+            is_peeling = any(a in ings for a in ("glycolic", "lactic", "mandelic"))
+            has_vit_c = "vitamin c" in ings
+
+            # Avoid harsh exfoliants or vitamin C when irritation is active or dominant.
+            if (is_peeling or has_vit_c) and (
+                w_irrit >= 0.4 or dominant == "iritasi" or (severity == "berat" and w_irrit > 0)
             ):
                 continue
-            score = 0.0
-            if any(k in ings for k in ("centella", "allantoin", "panthenol", "bisabolol", "ectoin")):
-                score += w_irrit * 2.2 + w_dry * 0.6
-            if any(k in ings for k in ("ceramide", "probiotics", "glycerin")):
-                score += w_dry * 2.0 + w_irrit * 1.4
-            if any(k in ings for k in ("salicylic", "zinc", "lactobionic")):
-                score += w_acne * 2.0 + w_oily * 1.4
-            if "niacinamide" in ings:
-                score += w_acne * 1.2 + w_oily * 1.5
-            if all_low and product.category in {"Cleanser", "Moisturizer", "Sunscreen"}:
-                score += 1.0
+
+            if all_low:
+                score = 1.0 if product.category in {"Cleanser", "Moisturizer", "Sunscreen"} else 0.0
+            elif product.category == "Cleanser":
+                score = w_acne * 2.2 + w_oily * 2.4 - w_dry * 1.2 - w_irrit * 1.3
+            elif product.category == "Serum" and is_peeling:
+                score = w_acne * 2.6 + w_oily * 1.3 - w_dry * 1.1
+            elif product.category == "Serum":
+                score = w_oily * 2.0 + w_dry * 1.5 + w_acne * 0.8
+            elif product.category == "Moisturizer" and ("centella" in ings or "soothing" in meta):
+                score = w_irrit * 3.2 + w_dry * 1.7 + w_acne * 0.5
+            elif product.category == "Moisturizer":
+                score = w_dry * 3.1 + w_irrit * 2.1 + w_oily * 0.4
             elif product.category == "Sunscreen":
-                score += 0.35
+                score = w_oily * 1.7 + w_acne * 1.5 + w_irrit * 1.2 + w_dry * 0.7
+            else:
+                score = 0.2
+
             if score > 0:
                 scored.append((score, product))
 

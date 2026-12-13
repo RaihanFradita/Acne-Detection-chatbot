@@ -66,8 +66,19 @@ function Products() {
   useEffect(() => {
     fetch("/api/products")
       .then(async (response) => {
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.message || "Produk gagal dimuat.");
+        const raw = await response.text();
+        let payload = null;
+        try {
+          payload = raw ? JSON.parse(raw) : null;
+        } catch {
+          payload = null;
+        }
+        if (!response.ok || !payload) {
+          throw new Error(
+            payload?.message ||
+              "Server backend belum aktif (port 5000). Jalankan backend Flask terlebih dahulu.",
+          );
+        }
         setProducts((payload.products || []).map((item) => ({
           ...item,
           name: item.nama_produk,

@@ -75,6 +75,14 @@
   flex-direction: column;
   gap: 24px;
   min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.mobile-sidebar-toggle,
+.chatbot-sidebar-mobile-bar,
+.chatbot-drawer-backdrop {
+  display: none;
 }
 
 .assistant-profile,
@@ -562,14 +570,18 @@
 
 /* MOBILE */
 
-@media (max-width: 650px) {
+@media (max-width: 768px) {
   .chatbot-page {
     height: 100dvh;
   }
 
   .chatbot-header {
-    height: 65px;
-    padding: 0 15px;
+    height: 60px;
+    padding: 0 12px;
+  }
+
+  .chatbot-brand img {
+    width: 118px;
   }
 
   .back-home {
@@ -580,13 +592,77 @@
   .chatbot-layout {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 12px;
+    gap: 0;
+    padding: 8px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .chatbot-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(51, 37, 34, 0.45);
+    backdrop-filter: blur(2px);
   }
 
   .chatbot-sidebar {
-    gap: 10px;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    width: min(320px, 86vw);
+    padding: 14px;
+    background: #fdfaf7;
+    box-shadow: 8px 0 28px rgba(73, 51, 47, 0.18);
+    gap: 12px;
+    overflow-y: auto;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+  }
+
+  .chatbot-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .chatbot-sidebar-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #efe2dc;
+    font-size: 13px;
+    font-weight: 700;
+    color: #493b39;
+  }
+
+  .chatbot-drawer-close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid #ead8d0;
+    border-radius: 50%;
+    background: #fff;
+    color: #6b5752;
+    cursor: pointer;
+  }
+
+  .mobile-sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
     flex-shrink: 0;
+    border: 1px solid #eed2cb;
+    border-radius: 10px;
+    background: #fffdfb;
+    color: #a45e58;
+    cursor: pointer;
   }
 
   .assistant-profile {
@@ -623,7 +699,7 @@
   }
 
   .quick-topics {
-    padding: 11px;
+    padding: 12px;
   }
 
   .quick-topics h3 {
@@ -632,28 +708,29 @@
   }
 
   .quick-topics > button {
-    display: inline-flex;
-    width: auto;
-    min-height: 34px;
-    margin: 0 5px 5px 0;
-    padding: 7px 10px;
-    font-size: 10px;
-    border-radius: 20px;
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    margin: 0 0 6px 0;
+    padding: 8px 11px;
+    font-size: 11px;
+    border-radius: 12px;
   }
 
   .topic-button span {
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .chat-window {
     flex: 1;
+    height: 100%;
     min-height: 0;
     border-radius: 17px;
   }
 
   .chat-window-header {
-    min-height: 66px;
-    padding: 10px 13px;
+    min-height: 58px;
+    padding: 10px 12px;
   }
 
   .chat-header-info {
@@ -666,11 +743,11 @@
   }
 
   .chat-header-info h2 {
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .chat-header-info p {
-    font-size: 9px;
+    font-size: 10px;
   }
 
   .new-chat-button {
@@ -684,11 +761,14 @@
   }
 
   .chat-messages {
-    padding: 13px;
-    gap: 16px;
+    flex: 1;
+    min-height: 0;
+    padding: 12px;
+    gap: 14px;
   }
 
   .message-row.bot {
+    width: 100%;
     gap: 8px;
   }
 
@@ -700,8 +780,8 @@
 
   .message-bubble {
     padding: 12px;
-    font-size: 11px;
-    line-height: 1.7;
+    font-size: 12px;
+    line-height: 1.65;
   }
 
   .message-bubble h3 {
@@ -709,16 +789,16 @@
   }
 
   .chat-input-area {
-    padding: 12px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   }
 
   .chat-input-form {
-    height: 45px;
+    height: 44px;
     padding-left: 13px;
   }
 
   .chat-input-form input {
-    font-size: 11px;
+    font-size: 13px;
   }
 
   .chat-input-form button {
@@ -727,7 +807,7 @@
   }
 
   .chat-tips {
-    font-size: 9px;
+    display: none;
   }
 }
 

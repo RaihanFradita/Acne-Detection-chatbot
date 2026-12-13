@@ -279,6 +279,10 @@ class Sprint2DynamicUxTests(unittest.TestCase):
             self.assertEqual(result["conversation"]["status"], "asking_followup")
             self.assertEqual(result["conversation"]["state"], original_state)
             self.assertEqual(result["conversation"]["state_version"], original_version)
+            self.assertEqual(
+                [item["label"] for item in result["quick_replies"]],
+                ["Ya, ada kemerahan", "Tidak ada kemerahan", "Belum tahu"],
+            )
             self.assertEqual(retrieve.call_count, 1)
             self.assertEqual(model_chat.call_count, 1)
 
