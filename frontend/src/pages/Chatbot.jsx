@@ -21,22 +21,13 @@ import {
 
 import "../styles/chatbot.css";
 
-const quickTopics = [
+const INITIAL_QUICK_REPLIES = [
   { icon: "🔍", label: "Konsultasi masalah kulit saya" },
   { icon: "🔴", label: "Kulit saya berjerawat dan kemerahan" },
   { icon: "✨", label: "Wajah saya berminyak dan kusam" },
   { icon: "💧", label: "Kulit saya kering dan mengelupas" },
   { icon: "🧴", label: "Rekomendasikan produk yang ada di toko" },
   { icon: "☀️", label: "Ada sunscreen?" },
-];
-
-const INITIAL_QUICK_REPLIES = [
-  "Konsultasi masalah kulit saya",
-  "Kulit saya berjerawat",
-  "Kulit saya kemerahan & perih",
-  "Kulit saya berminyak",
-  "Rekomendasikan produk yang ada di toko",
-  "Apa penyebab jerawat?",
 ];
 
 const SLIDER_FIELDS = [
@@ -695,25 +686,6 @@ function Chatbot() {
             </span>
           </div>
 
-          <div className="quick-topics">
-            <h3>Pilihan Topik Cepat</h3>
-
-            {quickTopics.map((topic, index) => (
-              <button
-                key={index}
-                className="topic-button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  sendMessage(topic.label);
-                }}
-                disabled={isTyping || isRestoring}
-              >
-                <span>{topic.icon}</span>
-                {topic.label}
-              </button>
-            ))}
-          </div>
-
           <div className="chat-history-panel">
             <div className="chat-history-header">
               <h3>
@@ -892,19 +864,20 @@ function Chatbot() {
                         <div className="chat-quick-chips">
                           {message.quickReplies.map((chip, chipIdx) => (
                             <button
-                              key={typeof chip === "string" ? chipIdx : `${chip.action}-${chip.label}-${chipIdx}`}
+                              key={typeof chip === "string" ? chipIdx : `${chip.action || "topic"}-${chip.label}-${chipIdx}`}
                               type="button"
                               className="chat-quick-chip"
                               disabled={isTyping || isRestoring}
                               onClick={() => sendMessage(
                                 typeof chip === "string" ? chip : chip.label,
                                 null,
-                                typeof chip === "string" ? {} : {
+                                typeof chip === "string" || !chip.action ? {} : {
                                   action: chip.action,
                                   symptom_updates: chip.symptom_updates,
                                 },
                               )}
                             >
+                              {typeof chip !== "string" && chip.icon && <span>{chip.icon} </span>}
                               {typeof chip === "string" ? chip : chip.label}
                             </button>
                           ))}
