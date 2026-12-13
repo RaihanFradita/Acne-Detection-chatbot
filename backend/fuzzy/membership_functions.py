@@ -10,9 +10,10 @@ OUTPUT_UNIVERSE = np.arange(0, 100.01, 1)
 
 def make_input(name):
     variable = ctrl.Antecedent(INPUT_UNIVERSE, name)
-    variable["rendah"] = fuzz.trapmf(variable.universe, [0, 0, 2, 5])
-    variable["sedang"] = fuzz.trimf(variable.universe, [2, 5, 8])
-    variable["tinggi"] = fuzz.trapmf(variable.universe, [5, 8, 10, 10])
+    # Smooth overlapping triangles so every 0/5..5/5 slider step yields distinct membership degrees.
+    variable["rendah"] = fuzz.trimf(variable.universe, [0, 0, 5])
+    variable["sedang"] = fuzz.trimf(variable.universe, [1, 5, 9])
+    variable["tinggi"] = fuzz.trimf(variable.universe, [5, 10, 10])
     return variable
 
 

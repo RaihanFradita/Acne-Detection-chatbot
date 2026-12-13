@@ -14,7 +14,9 @@ import {
   Sparkles,
   CheckCircle2,
   History,
+  Menu,
   Plus,
+  X,
 } from "lucide-react";
 
 import "../styles/chatbot.css";
@@ -404,6 +406,7 @@ function Chatbot() {
   ]);
 
   const [input, setInput] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [isRestoring, setIsRestoring] = useState(true);
   const [backendStatus, setBackendStatus] = useState({
@@ -658,7 +661,24 @@ function Chatbot() {
       </header>
 
       <main className="chatbot-layout">
-        <aside className="chatbot-sidebar">
+        {mobileMenuOpen && (
+          <div
+            className="chatbot-drawer-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        <aside className={`chatbot-sidebar${mobileMenuOpen ? " is-open" : ""}`}>
+          <div className="chatbot-sidebar-mobile-bar">
+            <span>Menu & Riwayat</span>
+            <button
+              type="button"
+              className="chatbot-drawer-close"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Tutup menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
           <div className="assistant-profile">
             <img
               className="assistant-avatar"
@@ -682,7 +702,10 @@ function Chatbot() {
               <button
                 key={index}
                 className="topic-button"
-                onClick={() => sendMessage(topic.label)}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  sendMessage(topic.label);
+                }}
                 disabled={isTyping || isRestoring}
               >
                 <span>{topic.icon}</span>
@@ -700,7 +723,10 @@ function Chatbot() {
               <button
                 type="button"
                 className="history-new-btn"
-                onClick={newConversation}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  newConversation();
+                }}
                 disabled={isTyping || isRestoring}
                 title="Buat sesi konsultasi baru"
               >
@@ -721,7 +747,10 @@ function Chatbot() {
                       key={item.id}
                       type="button"
                       className={`history-item${isActive ? " active" : ""}`}
-                      onClick={() => selectConversation(item.id)}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        selectConversation(item.id);
+                      }}
                       disabled={isTyping || isRestoring}
                     >
                       <div className="history-item-top">
@@ -746,6 +775,14 @@ function Chatbot() {
         <section className="chat-window">
           <div className="chat-window-header">
             <div className="chat-header-info">
+              <button
+                type="button"
+                className="mobile-sidebar-toggle"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka topik dan riwayat konsultasi"
+              >
+                <Menu size={18} />
+              </button>
               <div className="small-avatar">RD</div>
 
               <div>

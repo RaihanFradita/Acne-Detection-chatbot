@@ -83,7 +83,7 @@ def _run_slider_mamdani(sliders, text="", trace=None):
     ) or "tidak ada gejala menonjol (semua 0/5)"
 
     products = product_catalog_service.product_catalog.recommend_by_fuzzy(
-        mamdani["fuzzifikasi"], severity
+        mamdani["fuzzifikasi"], severity, dominant=dominant
     )
     if trace and products:
         trace.retrieved_products = [f"{p.id}:{p.name}" for p in products]
