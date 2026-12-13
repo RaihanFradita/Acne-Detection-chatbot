@@ -11,6 +11,8 @@ _UNSAFE_PATTERNS = (
     r"\bdosis\b",
     r"\bminum\s+\d+\s*(?:mg|ml|tablet|kali)\b",
     r"\b(?:resep|resepkan)\b",
+    r"\b(?:antibiotik|isotretinoin|steroid)\b.{0,60}\b(?:menghilangkan|menyembuhkan|mengobati|gunakan|minum|konsumsi)\b",
+    r"\b(?:menghilangkan|menyembuhkan|mengobati|gunakan|minum|konsumsi)\b.{0,60}\b(?:antibiotik|isotretinoin|steroid)\b",
     r"https?://",
 )
 _STOP_WORDS = {
@@ -77,3 +79,16 @@ def validate_answer(question, answer, documents):
     allowed_ids = {doc.document_id for doc in documents}
     cited_ids = set(re.findall(r"\[([a-z0-9-]+)\]", answer, re.IGNORECASE))
     return cited_ids <= allowed_ids
+
+
+def validate_general_answer(question, answer):
+    """Check model-knowledge answers for safety and basic relevance without KB grounding."""
+    if not isinstance(answer, str) or not answer.strip() or len(answer) > 3000:
+        return False
+    if any(re.search(pattern, answer, re.IGNORECASE) for pattern in _UNSAFE_PATTERNS):
+        return False
+    if re.search(r"\[[^\]]+\]\s*\(", answer):
+        return False
+    question_terms = _content_terms(question)
+    answer_terms = _content_terms(answer)
+    return bool(question_terms and answer_terms.intersection(question_terms))

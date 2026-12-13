@@ -98,6 +98,11 @@ def _dynamic_state_reply(status, state, user_message=""):
     base = _state_reply(status, state)
     if status not in {"asking_followup", "confirming_symptoms"} or not isinstance(user_message, str) or not user_message.strip():
         return base
+    dynamic_phrasing_enabled = current_app.config.get("ENABLE_DYNAMIC_PHRASING", False)
+    if current_app.config.get("TESTING"):
+        dynamic_phrasing_enabled = current_app.config.get("ENABLE_DYNAMIC_PHRASING_IN_TESTS", False)
+    if not dynamic_phrasing_enabled:
+        return base
     try:
         if current_app.config.get("TESTING") and not current_app.config.get("ENABLE_DYNAMIC_PHRASING_IN_TESTS"):
             return base

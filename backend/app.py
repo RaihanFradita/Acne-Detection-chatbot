@@ -24,6 +24,9 @@ from utils.logger import configure_logging  # noqa: E402
 
 def create_app():
     app = Flask(__name__)
+    # Guided symptom prompts are deterministic; generating an extra LLM intro
+    # for every turn adds a full model round trip without changing the flow.
+    app.config["ENABLE_DYNAMIC_PHRASING"] = False
     app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
     CORS(app)
     app.register_blueprint(auth_blueprint)

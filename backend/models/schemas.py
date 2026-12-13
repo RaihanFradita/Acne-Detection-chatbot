@@ -115,9 +115,9 @@ class ProductChatResult(BaseModel):
 
 
 class GeneratedAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     answer: str = Field(min_length=1, max_length=3000)
-    source_ids: list[str] = Field(min_length=1)
+    source_ids: list[str] = Field(default_factory=list)
 
 
 def validate_chat_request(data):
