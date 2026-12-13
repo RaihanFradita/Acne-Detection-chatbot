@@ -8,7 +8,7 @@ import os
 import secrets
 from datetime import datetime, timezone
 
-_PRODUCTS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "shared", "products.json"))
+_PRODUCTS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "shared", "products.json"))
 
 
 def products_by_id():

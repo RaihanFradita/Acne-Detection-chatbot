@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Eye, PackageCheck, X, XCircle } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
-import fallbackProducts from "../../../shared/products.json";
+import fallbackProducts from "../../../backend/shared/products.json";
 import "../styles/admin.css";
 
 const money = (value) =>
