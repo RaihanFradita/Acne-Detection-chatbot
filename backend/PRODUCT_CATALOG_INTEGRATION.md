@@ -2,7 +2,7 @@
 
 ## Catalog audit
 
-The storefront had no product API, backend product model, or database. Its six catalog entries were a JavaScript array in `frontend/src/pages/Products.jsx`. That exact data now lives in `shared/products.json`, imported by the storefront and validated/read by `ProductCatalogService` in the backend. This avoids a second catalog.
+The storefront had no product API, backend product model, or database. Its six catalog entries were a JavaScript array in `frontend/src/pages/Products.jsx`. That exact data now lives in `backend/shared/products.json`, imported by the storefront and validated/read by `ProductCatalogService` in the backend. Keeping it within the Flask service root ensures the catalog is included in deployment without creating a second catalog.
 
 The actual product fields are `id`, `name`, `category`, `price`, `rating`, `image`, `description`, `ingredients`, and `skin`. There is no stock/availability field, so responses never claim stock. Skin compatibility and ingredients are only filtered/displayed from those existing fields.
 

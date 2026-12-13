@@ -102,7 +102,7 @@ flowchart TD
 - Ollama hanya merangkai jawaban edukasi dari dokumen yang ditemukan. Jawaban gejala dan hasil fuzzy dibuat deterministik di backend; model tidak pernah menerima atau mengubah skor fuzzy.
 - Scope dan permintaan medis berisiko dirutekan tanpa LLM.
 - Frontend mengirim maksimal enam pesan terbaru bersama conversation ID. Backend tidak menyimpan session; product IDs dari assistant history diverifikasi ulang terhadap katalog bersama sebelum dipakai untuk follow-up.
-- Katalog toko tunggal ada di `shared/products.json`, dipakai oleh halaman produk frontend dan `ProductCatalogService` backend. Schema ini mengikuti field produk yang memang ada; stok tidak tercatat.
+- Katalog toko tunggal ada di `backend/shared/products.json`, dipakai oleh halaman produk frontend dan `ProductCatalogService` backend. File berada di root layanan Flask agar ikut terpaket saat deployment. Schema ini mengikuti field produk yang memang ada; stok tidak tercatat.
 - Trace prompt, retry, validasi, konfigurasi Ollama, dan batasan ada di `backend/CHATBOT_DEBUGGING.md`.
 - Dokumen awal bersumber dari NHS dan American Academy of Dermatology. Ini bukan korpus lengkap dan masih perlu tinjauan dermatolog sebelum digunakan sebagai panduan klinis.
 - Install dependency backend dengan `pip install -r backend/requirements.txt`. Tes offline: `cd backend` lalu `python -m unittest discover -s tests`.

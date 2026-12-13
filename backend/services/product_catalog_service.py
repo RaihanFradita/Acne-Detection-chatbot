@@ -11,7 +11,7 @@ from models.schemas import StoreProduct
 from utils.text_normalizer import normalisasi
 
 logger = logging.getLogger(__name__)
-_CATALOG_PATH = Path(__file__).resolve().parents[2] / "shared" / "products.json"
+_CATALOG_PATH = Path(__file__).resolve().parents[1] / "shared" / "products.json"
 _CATEGORIES = {
     "cleanser": "Cleanser", "pembersih": "Cleanser",
     "moisturizer": "Moisturizer", "pelembap": "Moisturizer", "pelembab": "Moisturizer",

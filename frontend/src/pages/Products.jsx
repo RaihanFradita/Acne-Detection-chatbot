@@ -17,7 +17,7 @@ import {
 
 import "../styles/products.css";
 
-import localProducts from "../../../shared/products.json";
+import localProducts from "../../../backend/shared/products.json";
 
 const formatList = (value) => Array.isArray(value) ? value.filter(Boolean).join(", ") : (value || "");
 const normalizeName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
