@@ -407,18 +407,7 @@ function Chatbot() {
   const bottomRef = useRef(null);
   const conversationRef = useRef(conversationId);
   const sendingRef = useRef(false);
-
-  const refreshConversations = async () => {
-    try {
-      const res = await authFetch("/api/conversations");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data?.conversations)) {
-        setConversations(data.conversations);
-      }
-    } catch {
-      // Non-fatal: keep existing list if refresh fails
-    }
-  };
+  const conversationCache = useRef(new Map());
 
   useEffect(() => {
     let active = true;
@@ -453,7 +442,9 @@ function Chatbot() {
         setConversationId(activeConversation.id);
         setConversation(detail.conversation);
         const restored = mapMessagesFromApi(detail.messages);
-        setMessages(restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }]);
+        const restoredMessages = restored.length ? restored : [{ ...initialMessage, time: "Hari ini" }];
+        conversationCache.current.set(activeConversation.id, { conversation: detail.conversation, messages: restoredMessages });
+        setMessages(restoredMessages);
       } catch (error) {
         if (active) setMessages([{ id: Date.now(), sender: "bot", isError: true, text: error.message || "Riwayat percakapan gagal dimuat." }]);
       } finally {
@@ -473,21 +464,22 @@ function Chatbot() {
     if (!message || isTyping || isRestoring || sendingRef.current || !conversationId) return;
     sendingRef.current = true;
 
-    const now = new Date().toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
+    const userMessage = {
+      id: Date.now(), sender: "user", text: message, time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+    };
+    const cached = conversationCache.current.get(conversationId);
+    const priorMessages = (cached?.messages || messages).map((item) =>
+      sourceMsgId && item.id === sourceMsgId ? { ...item, sliderSubmitted: true } : item,
+    );
+    conversationCache.current.set(conversationId, {
+      conversation: cached?.conversation || conversation,
+      messages: [...priorMessages, userMessage],
     });
-
     setMessages((prev) => [
       ...prev.map((m) =>
         sourceMsgId && m.id === sourceMsgId ? { ...m, sliderSubmitted: true } : m,
       ),
-      {
-        id: Date.now(),
-        sender: "user",
-        text: message,
-        time: now,
-      },
+      userMessage,
     ]);
 
     setInput("");
@@ -503,41 +495,45 @@ function Chatbot() {
       );
       if (conversationRef.current !== sentConversationId) return;
       setConversation(result.conversation);
-      refreshConversations();
+      if (result.conversation) {
+        setConversations((prev) => [result.conversation, ...prev.filter((item) => item.id !== result.conversation.id)]);
+      }
 
+      const botMessage = {
+        id: Date.now() + 1,
+        sender: "bot",
+        text: result.reply,
+        products: result.products,
+        promptSliders: result.promptSliders,
+        fuzzyDetail: result.fuzzyDetail,
+        quickReplies: result.quickReplies,
+        isFallback: result.isFallback,
+        time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+      };
+      const cached = conversationCache.current.get(sentConversationId);
+      conversationCache.current.set(sentConversationId, {
+        conversation: result.conversation || cached?.conversation,
+        messages: [...(cached?.messages || messages), botMessage],
+      });
       setMessages((prev) => [
         ...prev,
-        {
-          id: Date.now() + 1,
-          sender: "bot",
-          text: result.reply,
-          products: result.products,
-          promptSliders: result.promptSliders,
-          fuzzyDetail: result.fuzzyDetail,
-          quickReplies: result.quickReplies,
-          isFallback: result.isFallback,
-          time: new Date().toLocaleTimeString("id-ID", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
+        botMessage,
       ]);
     } catch (error) {
       if (conversationRef.current !== sentConversationId) return;
+      const errorMessage = {
+        id: Date.now() + 1, sender: "bot", isError: true,
+        text: error.message || "Gagal menghubungi server. Pastikan backend sudah berjalan.",
+        time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+      };
+      const cached = conversationCache.current.get(sentConversationId);
+      conversationCache.current.set(sentConversationId, {
+        conversation: cached?.conversation || conversation,
+        messages: [...(cached?.messages || messages), errorMessage],
+      });
       setMessages((prev) => [
         ...prev,
-        {
-          id: Date.now() + 1,
-          sender: "bot",
-          isError: true,
-          text:
-            error.message ||
-            "Gagal menghubungi server. Pastikan backend sudah berjalan.",
-          time: new Date().toLocaleTimeString("id-ID", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
+        errorMessage,
       ]);
     } finally {
       sendingRef.current = false;
@@ -562,7 +558,17 @@ function Chatbot() {
   };
 
   const selectConversation = async (targetId) => {
-    if (!targetId || targetId === conversationId || isTyping || isRestoring) return;
+    if (!targetId || targetId === conversationId || targetId === conversationRef.current || isTyping || isRestoring) return;
+    const cached = conversationCache.current.get(targetId);
+    if (cached) {
+      conversationRef.current = targetId;
+      setConversationId(targetId);
+      setConversation(cached.conversation);
+      setMessages(cached.messages);
+      setInput("");
+      return;
+    }
+    conversationCache.current.set(conversationId, { conversation, messages });
     setIsRestoring(true);
     try {
       const detailResponse = await authFetch(`/api/conversations/${targetId}`);
@@ -572,7 +578,9 @@ function Chatbot() {
       setConversationId(targetId);
       setConversation(detail.conversation);
       const restored = mapMessagesFromApi(detail.messages);
-      setMessages(restored.length ? restored : [{ ...initialMessage, id: Date.now(), time: "Hari ini" }]);
+      const restoredMessages = restored.length ? restored : [{ ...initialMessage, id: Date.now(), time: "Hari ini" }];
+      conversationCache.current.set(targetId, { conversation: detail.conversation, messages: restoredMessages });
+      setMessages(restoredMessages);
       setInput("");
     } catch (error) {
       setMessages((prev) => [
@@ -596,6 +604,7 @@ function Chatbot() {
       const data = await response.json();
       if (!response.ok) throw new Error(data?.message || "Percakapan baru gagal dibuat.");
       conversationRef.current = data.conversation.id;
+      conversationCache.current.set(data.conversation.id, { conversation: data.conversation, messages: [{ ...initialMessage, id: Date.now(), time: "Hari ini" }] });
       setConversationId(data.conversation.id);
       setConversation(data.conversation);
       setConversations((prev) => [data.conversation, ...prev.filter((item) => item.id !== data.conversation.id)]);

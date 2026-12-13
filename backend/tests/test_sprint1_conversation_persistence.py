@@ -41,12 +41,14 @@ class MemoryRepository:
         rows = [row for row in self.conversations.values() if row["user_id"] == str(user_id)]
         return deepcopy(rows[-limit:][::-1])
 
-    def get_messages(self, user_id, conversation_id):
-        self.get_conversation_owned(user_id, conversation_id)
+    def get_messages(self, user_id, conversation_id, *, conversation_verified=False):
+        if not conversation_verified:
+            self.get_conversation_owned(user_id, conversation_id)
         return deepcopy(self.messages[str(conversation_id)])
 
-    def get_latest_assessment(self, user_id, conversation_id):
-        self.get_conversation_owned(user_id, conversation_id)
+    def get_latest_assessment(self, user_id, conversation_id, *, conversation_verified=False):
+        if not conversation_verified:
+            self.get_conversation_owned(user_id, conversation_id)
         rows = self.assessments[str(conversation_id)]
         return deepcopy(rows[-1]) if rows else None
 

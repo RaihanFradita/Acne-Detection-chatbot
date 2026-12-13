@@ -18,7 +18,7 @@ function Register() {
     const form = e.currentTarget;
 
     if (form.password.value !== form.confirmPassword.value) {
-      alert("Password dan konfirmasi password tidak sama!");
+      setError("Password dan konfirmasi password tidak sama.");
       return;
     }
 
@@ -42,8 +42,8 @@ function Register() {
     <div className="auth-page">
       <div className="auth-decoration">
         <div className="brand-content">
-          <img className="register-brand-logo" src="/rijema-logo-color.png" alt="Logo Rijema Dira" />
-
+          <img className="login-brand-logo" src="/rijema-logo-login.png" alt="Logo Rijema Dira" />
+          <h1>Rijema Dira</h1>
           <p className="brand-tagline">Your Skin, Your Confidence.</p>
 
           <div className="brand-description">
@@ -58,13 +58,14 @@ function Register() {
       <div className="auth-form-section">
         <div className="auth-form-container">
           <div className="mobile-brand">
-            <img src="/rijema-logo-light.png" alt="" />
+            <img className="login-mobile-logo" src="/rijema-logo-login.png" alt="" />
+            <span>Rijema Dira</span>
           </div>
 
           <div className="auth-heading">
-            <span className="eyebrow">JOIN OUR COMMUNITY</span>
-            <h2>Create Account</h2>
-            <p>Create your account and discover your skin's needs.</p>
+            <span className="eyebrow">CREATE ACCOUNT</span>
+            <h2>Join Rijema Dira</h2>
+            <p>Create your account to continue your skincare journey.</p>
           </div>
 
           <form onSubmit={handleRegister}>
